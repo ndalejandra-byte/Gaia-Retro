@@ -1,0 +1,1552 @@
+import { memo, useCallback, useEffect, useReducer, useRef, useState } from "react";
+ 
+const PX = "'Courier New', monospace";
+const SAVE_KEY = "gaia_mobile_v3";
+const C = {
+  bg:"#050a05", gold1:"#8b5e00", gold2:"#c9a227", gold3:"#ffe066",
+  green2:"#2ecc40", green3:"#7fff6a",
+  blue2:"#1a4aaa", blue3:"#4a90e2", blue4:"#a8d8ff",
+  red1:"#8b0000", red2:"#cc2200", red3:"#ff6644",
+  purple1:"#2a0a4a", purple2:"#7b2fbe", purple3:"#c77dff",
+  text:"#e8f4e8", parchment:"#f4e4b8", orange:"#e67e22",
+  cyan:"#00e5ff", pink:"#ff69b4", lime:"#aaff00",
+};
+ 
+const PILLARS = [
+  {id:"gym",     name:"GYM",          icon:"💪", xp:100, desc:"20 min workout"},
+  {id:"english", name:"ENGLISH",  	icon:"🗣️", xp:80,  desc:"30 min practice"},
+  {id:"reading", name:"READING",  	icon:"📚", xp:70,  desc:"20+ minutes"},
+  {id:"affirm",  name:"AFFIRMATIONS", icon:"✨", xp:50,  desc:"Morning ritual"},
+  {id:"sleep",   name:"SLEEP 7H+",    icon:"😴", xp:90,  desc:"7+ hours"},
+  {id:"water",   name:"WATER",        icon:"💧", xp:60,  desc:"8 glasses"},
+];
+const MUSCLE_GROUPS = ["Upper Body","Lower Body","Core","Full Body","Cardio"];
+const FIRE_COLORS = ["#2ecc40","#4a90e2","#ffe066","#c77dff","#ff6644","#00e5ff","#ff69b4","#ff8c00"];
+const MONTHS_FULL = ["JANUARY","FEBRUARY","MARCH","APRIL","MAY","JUNE","JULY","AUGUST","SEPTEMBER","OCTOBER","NOVEMBER","DECEMBER"];
+const DAYS_S = ["S","M","T","W","T","F","S"];
+const ACCESSORIES = [
+  {id:"none",name:"NONE",icon:"·"},
+  {id:"scholar",name:"SCHOLAR GLASSES",icon:"🤓"},
+  {id:"cape",name:"WARRIOR CAPE",icon:"🔴"},
+  {id:"medal",name:"PSY MEDAL",icon:"🏅"},
+  {id:"crown",name:"GOLD CROWN",icon:"👑"},
+];
+const CHALLENGES = [
+  {title:"DAWN WARRIOR",   desc:"Complete 3 habits before noon.", reward:"+150 XP"},
+  {title:"IRON WILL",  	desc:"ALL 6 Pillars today.",       	reward:"+200 XP"},
+  {title:"HYDRATION",      desc:"Drink all 8 glasses.",       	reward:"+100 XP"},
+  {title:"MIND & BODY",	desc:"GYM and READING today.",         reward:"+120 XP"},
+  {title:"SILENT SCHOLAR", desc:"ENGLISH and READING.",       	reward:"+130 XP"},
+  {title:"REST MODE",  	desc:"SLEEP and AFFIRMATIONS.",        reward:"+90 XP"},
+  {title:"GAIA'S BALANCE", desc:"One habit from each category.",  reward:"+160 XP"},
+];
+const MOODS = [
+  {id:"radiant",icon:"☀️"},{id:"calm",icon:"🌊"},
+  {id:"tired",icon:"🌙"},{id:"warrior",icon:"⚔️"},
+  {id:"stormy",icon:"⛈️"},{id:"magical",icon:"✨"},
+];
+const DRAGON_WISDOM = {
+  0:["I sleep… but I feel your steps. Each habit warms my shell.",
+ 	"The Tao says: one step begins the long road. Start today.",
+ 	"Water flows without force. Your habits can too.",
+ 	"Consistency is soft like water — yet stronger than stone."],
+  1:["I hatched! Your discipline gave me strength.",
+ 	"Wu Wei: with practice, good habits become effortless.",
+ 	"Skinner taught: behavior grows with reward. Reward yourself.",
+ 	"Today the disciplined voice won. Honor it."],
+  2:["I grow. The Tao does not hurry — yet everything is done.",
+ 	"Jung said: make the unconscious conscious, or it rules you.",
+ 	"Persistence beats force. Be water: soft, patient, unstoppable.",
+ 	"The ego bridges desire and reality. Discipline is that bridge."],
+  3:["We ride together. Real mastery is peace within.",
+ 	"Rogers believed in your growth. You are becoming fully yourself.",
+ 	"To know yourself is enlightenment. To master yourself is power.",
+ 	"Your habits flow like breath now. This is Wu Wei achieved."],
+};
+const TROPHIES_DEF = [
+  {id:"first",name:"FIRST STEP",icon:"🥉",desc:"First habit"},
+  {id:"s7",name:"7-DAY",icon:"⚔️",desc:"7-day streak"},
+  {id:"s30",name:"AWAKENED",icon:"👑",desc:"30-day streak"},
+  {id:"boss",name:"SHADOW SLAYER",icon:"💀",desc:"All 6 pillars"},
+  {id:"hatch",name:"HATCHLING",icon:"🐲",desc:"Dragon hatches"},
+  {id:"diet7",name:"MEAL MASTER",icon:"🍽️",desc:"7 days logged"},
+];
+ 
+// ─── SOUND ENGINE ─────────────────────────────────────────────
+const SFX = (() => {
+  let ctx = null;
+  const getCtx = () => {
+	if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+	return ctx;
+  };
+  const play = (fn) => { try { fn(getCtx()); } catch(e) {} };
+  return {
+	coin: () => play(ctx => {
+  	const o = ctx.createOscillator(), g = ctx.createGain();
+  	o.connect(g); g.connect(ctx.destination);
+      o.frequency.setValueAtTime(880, ctx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(1760, ctx.currentTime + 0.1);
+      g.gain.setValueAtTime(0.3, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+  	o.start(); o.stop(ctx.currentTime + 0.3);
+	}),
+	levelUp: () => play(ctx => {
+  	const notes = [523, 659, 784, 1047];
+      notes.forEach((freq, i) => {
+    	const o = ctx.createOscillator(), g = ctx.createGain();
+    	o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0.25, ctx.currentTime + i * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.12 + 0.3);
+        o.start(ctx.currentTime + i * 0.12);
+        o.stop(ctx.currentTime + i * 0.12 + 0.3);
+  	});
+	}),
+	water: () => play(ctx => {
+  	const o = ctx.createOscillator(), g = ctx.createGain();
+  	o.type = 'sine'; o.connect(g); g.connect(ctx.destination);
+      o.frequency.setValueAtTime(440, ctx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(660, ctx.currentTime + 0.15);
+      g.gain.setValueAtTime(0.2, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+  	o.start(); o.stop(ctx.currentTime + 0.25);
+	}),
+	error: () => play(ctx => {
+  	const o = ctx.createOscillator(), g = ctx.createGain();
+  	o.type = 'sawtooth'; o.connect(g); g.connect(ctx.destination);
+      o.frequency.setValueAtTime(220, ctx.currentTime);
+  	o.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.2);
+      g.gain.setValueAtTime(0.15, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+  	o.start(); o.stop(ctx.currentTime + 0.2);
+	}),
+	boss: () => play(ctx => {
+  	[220, 277, 330, 415, 523].forEach((f, i) => {
+    	const o = ctx.createOscillator(), g = ctx.createGain();
+    	o.type = 'square'; o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.1, ctx.currentTime + i * 0.08);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.08 + 0.5);
+        o.start(ctx.currentTime + i * 0.08);
+        o.stop(ctx.currentTime + i * 0.08 + 0.5);
+  	});
+	}),
+	tap: () => play(ctx => {
+  	const o = ctx.createOscillator(), g = ctx.createGain();
+  	o.type = 'triangle'; o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 600;
+      g.gain.setValueAtTime(0.08, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+  	o.start(); o.stop(ctx.currentTime + 0.08);
+	}),
+	seal: () => play(ctx => {
+  	[523, 659, 784, 659, 1047].forEach((f, i) => {
+    	const o = ctx.createOscillator(), g = ctx.createGain();
+    	o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.2, ctx.currentTime + i * 0.1);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.1 + 0.25);
+    	o.start(ctx.currentTime + i * 0.1);
+        o.stop(ctx.currentTime + i * 0.1 + 0.25);
+  	});
+	}),
+	powerUp: () => play(ctx => {
+  	[330, 415, 523, 659, 784, 1047].forEach((f, i) => {
+    	const o = ctx.createOscillator(), g = ctx.createGain();
+    	o.type = 'sine'; o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.07);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.07 + 0.2);
+        o.start(ctx.currentTime + i * 0.07);
+        o.stop(ctx.currentTime + i * 0.07 + 0.2);
+  	});
+	}),
+  };
+})();
+ 
+// ─── VIBRATION ────────────────────────────────────────────────
+const VIB = {
+  tap:	() => navigator.vibrate?.([15]),
+  success:() => navigator.vibrate?.([40, 20, 80]),
+  levelUp:() => navigator.vibrate?.([100, 50, 100, 50, 200, 50, 300]),
+  water:  () => navigator.vibrate?.([20, 10, 30]),
+  boss:   () => navigator.vibrate?.([200, 100, 200, 100, 400]),
+  error:  () => navigator.vibrate?.([80, 30, 80]),
+  combo:  (n) => navigator.vibrate?.([n*15]),
+};
+ 
+// ─── ADVANCED PARTICLE SYSTEM ─────────────────────────────────
+function useParticles() {
+  const [particles, setParticles] = useState([]);
+  const spawnParticles = useCallback((x, y, color = C.gold3, count = 16, type = 'circle') => {
+	const newP = Array.from({ length: count }, (_, i) => ({
+  	id: Date.now() + i + Math.random(),
+  	x, y,
+  	vx: (Math.random() - 0.5) * (type === 'burst' ? 14 : 9),
+  	vy: -Math.random() * (type === 'burst' ? 14 : 11) - 2,
+  	color: Array.isArray(color) ? color[Math.floor(Math.random()*color.length)] : color,
+  	size: Math.random() * (type === 'star' ? 12 : 9) + 4,
+  	life: 1,
+  	type: type === 'mixed' ? ['circle','star','diamond'][Math.floor(Math.random()*3)] : type,
+  	spin: (Math.random()-0.5)*0.3,
+  	angle: 0,
+	}));
+	setParticles(p => [...p, ...newP]);
+	setTimeout(() => setParticles(p => p.filter(pt => !newP.find(n => n.id === pt.id))), 1200);
+  }, []);
+ 
+  const spawnRainbow = useCallback((x, y) => {
+	spawnParticles(x, y, FIRE_COLORS, 24, 'mixed');
+  }, [spawnParticles]);
+ 
+  return { particles, spawnParticles, spawnRainbow };
+}
+ 
+function ParticleCanvas({ particles }) {
+  const ref = useRef(null);
+  useEffect(() => {
+	const canvas = ref.current; if (!canvas) return;
+	const ctx = canvas.getContext('2d');
+	canvas.width = window.innerWidth;
+	canvas.height = window.innerHeight;
+	let frame;
+	const pState = particles.map(p => ({ ...p }));
+	const drawStar = (ctx, x, y, r, color, alpha) => {
+  	ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = color;
+  	ctx.beginPath();
+  	for (let i = 0; i < 5; i++) {
+    	const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+    	const a2 = a + Math.PI / 5;
+    	ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    	ctx.lineTo(x + Math.cos(a2) * r * 0.4, y + Math.sin(a2) * r * 0.4);
+  	}
+  	ctx.closePath(); ctx.fill(); ctx.restore();
+	};
+	const animate = () => {
+  	ctx.clearRect(0, 0, canvas.width, canvas.height);
+  	pState.forEach(p => {
+    	p.x += p.vx; p.y += p.vy; p.vy += 0.45; p.life -= 0.025; p.angle += p.spin||0;
+    	const a = Math.max(0, p.life);
+    	if (p.type === 'star') { drawStar(ctx, p.x, p.y, p.size * p.life, p.color, a); }
+    	else if (p.type === 'diamond') {
+      	ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = p.color;
+          ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+          ctx.beginPath(); ctx.moveTo(0, -p.size*p.life); ctx.lineTo(p.size*p.life*.6, 0);
+          ctx.lineTo(0, p.size*p.life); ctx.lineTo(-p.size*p.life*.6, 0);
+          ctx.closePath(); ctx.fill(); ctx.restore();
+    	} else {
+          ctx.globalAlpha = a; ctx.fillStyle = p.color;
+          ctx.shadowBlur = 10; ctx.shadowColor = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2); ctx.fill();
+          ctx.shadowBlur = 0;
+    	}
+  	});
+  	ctx.globalAlpha = 1;
+  	if (pState.some(p => p.life > 0)) frame = requestAnimationFrame(animate);
+	};
+	if (pState.length > 0) animate();
+	return () => cancelAnimationFrame(frame);
+  }, [particles]);
+  return <canvas ref={ref} style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 400 }} />;
+}
+ 
+// ─── SCREEN FLASH ─────────────────────────────────────────────
+function ScreenFlash({ color, active }) {
+  if (!active) return null;
+  return (
+	<div style={{
+  	position: 'fixed', inset: 0, zIndex: 350, pointerEvents: 'none',
+  	background: `radial-gradient(ellipse at center, ${color}88, ${color}22)`,
+  	animation: 'screenFlash 0.5s ease-out forwards',
+	}} />
+  );
+}
+ 
+// ─── RIPPLE EFFECT ────────────────────────────────────────────
+function useRipple() {
+  const [ripples, setRipples] = useState([]);
+  const addRipple = useCallback((x, y, color = C.gold3) => {
+	const id = Date.now() + Math.random();
+	setRipples(r => [...r, { id, x, y, color }]);
+	setTimeout(() => setRipples(r => r.filter(rp => rp.id !== id)), 700);
+  }, []);
+  return { ripples, addRipple };
+}
+ 
+function RippleLayer({ ripples }) {
+  return (
+	<div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 390, overflow: 'hidden' }}>
+  	{ripples.map(r => (
+    	<div key={r.id} style={{
+      	position: 'absolute', left: r.x - 50, top: r.y - 50,
+      	width: 100, height: 100, borderRadius: '50%',
+      	border: `3px solid ${r.color}`,
+      	animation: 'rippleOut 0.7s ease-out forwards',
+          pointerEvents: 'none',
+    	}} />
+  	))}
+	</div>
+  );
+}
+ 
+const GLOBAL_CSS = `
+@keyframes screenFlash { 0%{opacity:1} 100%{opacity:0} }
+@keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-7px)} }
+@keyframes floatBig { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-10px) scale(1.02)} }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+@keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+@keyframes glow { 0%,100%{filter:brightness(1)} 50%{filter:brightness(1.5)} }
+@keyframes bounce { 0%,100%{transform:scale(1)} 50%{transform:scale(1.18)} }
+@keyframes bounceIn { 0%{transform:scale(0.3);opacity:0} 60%{transform:scale(1.1)} 80%{transform:scale(0.9)} 100%{transform:scale(1);opacity:1} }
+@keyframes shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-5px)} 40%{transform:translateX(5px)} 60%{transform:translateX(-3px)} 80%{transform:translateX(3px)} }
+@keyframes slideUp { from{transform:translateY(28px);opacity:0} to{transform:translateY(0);opacity:1} }
+@keyframes slideDown { from{transform:translateY(-28px);opacity:0} to{transform:translateY(0);opacity:1} }
+@keyframes starBurst { 0%{transform:scale(0) rotate(0deg);opacity:1} 100%{transform:scale(3) rotate(220deg);opacity:0} }
+@keyframes rainbowText {
+  0%{color:#ff6644} 16%{color:#ffe066} 33%{color:#7fff6a}
+  50%{color:#4a90e2} 66%{color:#c77dff} 83%{color:#ff69b4} 100%{color:#ff6644}
+}
+@keyframes rainbowBorder {
+  0%{border-color:#ff6644;box-shadow:0 0 20px #ff664444}
+  25%{border-color:#ffe066;box-shadow:0 0 20px #ffe06644}
+  50%{border-color:#7fff6a;box-shadow:0 0 20px #7fff6a44}
+  75%{border-color:#4a90e2;box-shadow:0 0 20px #4a90e244}
+  100%{border-color:#c77dff;box-shadow:0 0 20px #c77dff44}
+}
+@keyframes xpOrb { 0%{transform:translateY(0) scale(1);opacity:1} 100%{transform:translateY(-80px) scale(0.5);opacity:0} }
+@keyframes dragonGlow {
+  0%,100%{filter:drop-shadow(0 0 10px currentColor)}
+  50%{filter:drop-shadow(0 0 30px currentColor) drop-shadow(0 0 60px currentColor)}
+}
+@keyframes shimmer {
+  0%{background-position:-200% center}
+  100%{background-position:200% center}
+}
+@keyframes rippleOut {
+  0%{transform:scale(0.2);opacity:1}
+  100%{transform:scale(4);opacity:0}
+}
+@keyframes neonPulse {
+  0%,100%{opacity:1;text-shadow:0 0 8px currentColor,0 0 20px currentColor}
+  50%{opacity:.7;text-shadow:0 0 4px currentColor}
+}
+@keyframes holographic {
+  0%{background-position:0% 50%}
+  50%{background-position:100% 50%}
+  100%{background-position:0% 50%}
+}
+@keyframes checkPop { 0%{transform:scale(0) rotate(-20deg)} 60%{transform:scale(1.3) rotate(5deg)} 100%{transform:scale(1) rotate(0deg)} }
+@keyframes glitchX { 0%,100%{clip-path:none} 25%{clip-path:polygon(0 30%,100% 30%,100% 50%,0 50%);transform:translateX(-3px)} 75%{clip-path:polygon(0 60%,100% 60%,100% 80%,0 80%);transform:translateX(3px)} }
+@keyframes scanline { 0%{transform:translateY(-100%)} 100%{transform:translateY(100vh)} }
+@keyframes progressGlow {
+  0%,100%{box-shadow:inset 0 0 8px rgba(255,255,255,.1)}
+  50%{box-shadow:inset 0 0 20px rgba(255,255,255,.3), 0 0 12px currentColor}
+}
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:#050a05}
+::-webkit-scrollbar-thumb{background:#c9a22744;border-radius:2px}
+`;
+ 
+// ─── XP POPUP ─────────────────────────────────────────────────
+function XPPopup({ xp, color, x, y }) {
+  return (
+	<div style={{
+  	position: 'fixed', left: x, top: y, zIndex: 450,
+  	fontSize: 18, fontFamily: PX, fontWeight: 700,
+  	color, textShadow: `0 0 16px ${color}, 0 0 32px ${color}88`,
+  	animation: 'xpOrb 1.1s ease-out forwards',
+  	pointerEvents: 'none', whiteSpace: 'nowrap',
+	}}>
+  	✨ +{xp} XP
+	</div>
+  );
+}
+ 
+// ─── COMBO COUNTER ────────────────────────────────────────────
+function ComboDisplay({ combo }) {
+  if (combo < 2) return null;
+  const colors = [C.green3, C.gold3, C.orange, C.red3, C.purple3, C.cyan, C.pink];
+  const color = colors[Math.min(combo - 2, colors.length - 1)];
+  const size = Math.min(16 + combo, 22);
+  return (
+	<div style={{
+  	position: 'fixed', top: 64, right: 14, zIndex: 460,
+  	padding: '8px 16px',
+  	background: `linear-gradient(135deg, ${color}22, ${color}08)`,
+  	border: `2px solid ${color}`,
+  	borderRadius: 24,
+  	fontSize: size, fontFamily: PX, color,
+  	animation: 'bounceIn .3s ease, neonPulse 1.5s infinite .3s',
+  	textShadow: `0 0 12px ${color}`,
+  	boxShadow: `0 0 20px ${color}44, inset 0 0 20px ${color}11`,
+	}}>
+  	⚡ {combo}× COMBO!
+	</div>
+  );
+}
+ 
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+};
+const formatDisplayDate = () => {
+  const d = new Date();
+  return d.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"}).toUpperCase();
+};
+const daysInMonth = (y,m) => new Date(y,m+1,0).getDate();
+const firstDay = (y,m) => new Date(y,m,1).getDay();
+const xpForLevel = l => l<=5?l*500:l<=15?2500+(l-5)*1500:17500+(l-15)*3000;
+const getLevel = xp => { let l=1; while(xp>=xpForLevel(l+1)&&l<99)l++; return l; };
+const getTitle = (l,s) => s>=30?"AWAKENED":l>=15?"DRAGON RIDER":l>=10?"GUARDIAN":l>=5?"APPRENTICE":"NOVICE";
+const getStage = hp => hp>=30?3:hp>=20?2:hp>=10?1:0;
+const STAGES = ["EGG","HATCHLING","JUVENILE","ELDER DRAGON"];
+const calcComp = p => Math.round(Object.values(p).filter(Boolean).length/PILLARS.length*100);
+const addTrophy = (list,id) => list.includes(id)?list:[...list,id];
+const diffDays = (from,to) => Math.round((new Date(to+"T00:00:00")-new Date(from+"T00:00:00"))/86400000);
+const emptyPillars = () => ({gym:false,english:false,reading:false,affirm:false,sleep:false,water:false});
+ 
+const API = {
+  async oracleChat(messages, sys) {
+	const r = await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:380,system:sys,messages})});
+	const d = await r.json();
+	return (d.content||[]).find(b=>b.type==="text")?.text||"The Oracle sleeps…";
+  },
+  async analyzeFood(b64) {
+	const r = await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:100,messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}},{type:"text",text:'Analyze food. Reply ONLY valid JSON: {"food":"name","calories":number}'}]}]})});
+	const d = await r.json();
+	try{ return JSON.parse((d.content||[]).find(b=>b.type==="text")?.text?.replace(/```json|```/g,"").trim()||"{}"); }
+	catch{ return {food:"Food",calories:300}; }
+  },
+  async diaryComment(text) {
+	const r = await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:150,system:"You are the Oracle of Gaia, Taoist sage with psychology knowledge (Freud, Jung, Rogers). Simple A2 English. 2-3 sentences. Wise and warm.",messages:[{role:"user",content:`Ale wrote: "${text}". Give a wise, encouraging response.`}]})});
+	const d = await r.json();
+	return (d.content||[]).find(b=>b.type==="text")?.text||"…";
+  }
+};
+ 
+function safeLoad() {
+  const base = {
+	setupDone:false, currentDate:null,
+    dragonName:"", dragonColor:"#2ecc40", accessory:"none",
+	xp:0, streak:0, graceDaysUsed:0, hpEgg:0,
+    pillars:emptyPillars(), gymMuscle:null, water:0, meals:[],
+	cycleEvents:{}, diaryEntries:{}, historyStats:[],
+	log:[], trophies:[], wisdomIndex:0, levelUpPending:false, undoStack:[],
+  };
+  try {
+	const raw = localStorage.getItem(SAVE_KEY);
+	if(!raw) return base;
+	const p = JSON.parse(raw);
+	return {...base,...p, pillars:{...emptyPillars(),...(p.pillars||{})},
+      meals:p.meals||[], historyStats:p.historyStats||[], log:p.log||[],
+      trophies:p.trophies||[], cycleEvents:p.cycleEvents||{},
+      diaryEntries:p.diaryEntries||{}, undoStack:[]};
+  } catch { return base; }
+}
+ 
+function reducer(s, a) {
+  switch(a.type) {
+	case "SETUP": return {...s,setupDone:true,dragonName:a.dragonName,dragonColor:a.dragonColor,currentDate:s.currentDate||todayStr()};
+	case "ROLL_DAY": {
+      if(!s.currentDate) return {...s,currentDate:a.today};
+      if(s.currentDate===a.today) return s;
+  	const comp=calcComp(s.pillars),gap=diffDays(s.currentDate,a.today);
+  	const ok=comp>=90&&gap===1, grace=!ok&&gap===1&&s.graceDaysUsed<1;
+  	const newStreak=ok?s.streak+1:grace?s.streak:0;
+  	const newGrace=grace?s.graceDaysUsed+1:ok?0:s.graceDaysUsed;
+  	const newHp=comp>=90?Math.min(30,s.hpEgg+1):s.hpEgg;
+  	const archive={date:s.currentDate,compliance:comp,gymMuscle:s.gymMuscle,kcal:s.meals.reduce((a,m)=>a+m.cal,0),water:s.water};
+  	let tr=[...s.trophies];
+      if(newStreak>=7)tr=addTrophy(tr,"s7");
+      if(newStreak>=30)tr=addTrophy(tr,"s30");
+      if(newHp>=10)tr=addTrophy(tr,"hatch");
+  	return {...s,currentDate:a.today,streak:newStreak,graceDaysUsed:newGrace,hpEgg:newHp,pillars:emptyPillars(),gymMuscle:null,water:0,meals:[],historyStats:[...s.historyStats,archive].slice(-90),trophies:tr};
+	}
+	case "TOGGLE": {
+  	const p=PILLARS.find(x=>x.id===a.id); if(!p) return s;
+  	const was=s.pillars[a.id], np={...s.pillars,[a.id]:!was};
+  	const nd=Object.values(np).filter(Boolean).length;
+  	const lvB=getLevel(s.xp), nxp=was?Math.max(0,s.xp-p.xp):s.xp+p.xp, lvA=getLevel(nxp);
+  	let tr=[...s.trophies];
+  	if(!was) tr=addTrophy(tr,"first");
+      if(!was&&nd===6) tr=addTrophy(tr,"boss");
+  	return {...s,pillars:np,gymMuscle:(a.id==="gym"&&was)?null:s.gymMuscle,xp:nxp,trophies:tr,levelUpPending:lvA>lvB,
+        log:[{t:`${was?"-":"+"}${p.xp} XP · ${p.icon} ${p.name}`},...s.log.slice(0,9)],
+        undoStack:[{type:"PILLAR",id:a.id,was},...s.undoStack.slice(0,3)]};
+	}
+	case "GYM_MUSCLE": return {...s,gymMuscle:a.muscle};
+	case "WATER": {
+  	const nw=Math.min(8,s.water+a.n), seal=nw>=8&&!s.pillars.water;
+  	return {...s,water:nw,pillars:{...s.pillars,water:seal||s.pillars.water},
+        xp:seal?s.xp+60:s.xp,
+        log:seal?[{t:"+60 XP · 💧 WATER SEALED!"},...s.log.slice(0,9)]:s.log,
+        undoStack:[{type:"WATER",prev:s.water},...s.undoStack.slice(0,3)]};
+	}
+	case "RESET_WATER": return {...s,water:0,pillars:{...s.pillars,water:false},xp:s.pillars.water?Math.max(0,s.xp-60):s.xp};
+	case "UNDO": {
+      if(!s.undoStack.length) return s;
+  	const [last,...rest]=s.undoStack;
+      if(last.type==="WATER") return {...s,water:last.prev,undoStack:rest};
+      if(last.type==="PILLAR") {
+    	const p=PILLARS.find(x=>x.id===last.id);
+    	return {...s,pillars:{...s.pillars,[last.id]:last.was},xp:last.was?s.xp+(p?.xp||0):Math.max(0,s.xp-(p?.xp||0)),undoStack:rest};
+  	}
+  	return s;
+	}
+	case "ADD_MEAL": return {...s,meals:[...s.meals,a.meal]};
+	case "CYCLE": {
+  	const cur=s.cycleEvents[a.ds];
+  	const order=[undefined,"start","period","end","ovulation"];
+  	const next=order[(order.indexOf(cur)+1)%order.length];
+  	const nc={...s.cycleEvents};
+  	if(!next) delete nc[a.ds]; else nc[a.ds]=next;
+  	return {...s,cycleEvents:nc};
+	}
+	case "DIARY": {
+  	const cur=s.diaryEntries[a.date]||{};
+  	return {...s,diaryEntries:{...s.diaryEntries,[a.date]:{...cur,...a.entry}}};
+	}
+	case "ORACLE_COMMENT": {
+  	const cur=s.diaryEntries[a.date]||{};
+  	return {...s,diaryEntries:{...s.diaryEntries,[a.date]:{...cur,oracleComment:a.comment}}};
+	}
+	case "ACCESSORY":	return {...s,accessory:a.v};
+	case "DRAGON_COLOR": return {...s,dragonColor:a.v};
+	case "NEXT_WISDOM": {
+  	const arr=DRAGON_WISDOM[getStage(s.hpEgg)];
+  	return {...s,wisdomIndex:(s.wisdomIndex+1)%arr.length};
+	}
+	case "CLEAR_LVL": return {...s,levelUpPending:false};
+	default: return s;
+  }
+}
+ 
+// ─── SPRITES ──────────────────────────────────────────────────
+const Ale = memo(function Ale({size=72,glow=false,dc=C.gold2,acc="none",animated=false}) {
+  const s=size,c=s/2;
+  return (
+	<svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{overflow:"visible", animation: animated ? 'floatBig 3s ease-in-out infinite' : 'none', filter: glow ? `drop-shadow(0 0 ${s*.08}px ${dc}) drop-shadow(0 0 ${s*.15}px ${dc}88)` : 'none'}}>
+      {glow&&<circle cx={c} cy={c} r={s*.47} fill={dc} opacity=".08"><animate attributeName="r" values={`${s*.44};${s*.52};${s*.44}`} dur="2s" repeatCount="indefinite"/></circle>}
+      {acc==="cape"&&<ellipse cx={c} cy={c+s*.14} rx={s*.3} ry={s*.42} fill="#aa1a00" opacity=".65"/>}
+  	<ellipse cx={c} cy={s*.93} rx={s*.15} ry={s*.04} fill="rgba(0,0,0,.3)"/>
+  	<rect x={c-s*.15} y={c+s*.22} width={s*.12} height={s*.27} rx={2} fill="#0a0a0a"/>
+  	<rect x={c+s*.03} y={c+s*.22} width={s*.12} height={s*.27} rx={2} fill="#0a0a0a"/>
+  	<rect x={c-s*.17} y={c+s*.45} width={s*.16} height={s*.09} rx={2} fill={C.gold2}/>
+  	<rect x={c+s*.01} y={c+s*.45} width={s*.16} height={s*.09} rx={2} fill={C.gold2}/>
+  	<rect x={c-s*.2} y={c-s*.1} width={s*.4} height={s*.34} rx={4} fill="#0a0a0a"/>
+  	<polygon points={`${c},${c-s*.04} ${c+s*.09},${c+s*.08} ${c},${c+s*.17} ${c-s*.09},${c+s*.08}`} fill={C.gold2} opacity=".95"/>
+      {acc==="medal"&&<circle cx={c} cy={c+s*.02} r={s*.06} fill="#FFD700" stroke="#8b5e00" strokeWidth="1"/>}
+  	<circle cx={c-s*.23} cy={c-s*.04} r={s*.09} fill="#0a0a0a"/>
+  	<circle cx={c+s*.23} cy={c-s*.04} r={s*.09} fill="#0a0a0a"/>
+  	<circle cx={c-s*.23} cy={c-s*.04} r={s*.06} fill={C.gold2}/>
+  	<circle cx={c+s*.23} cy={c-s*.04} r={s*.06} fill={C.gold2}/>
+  	<rect x={c-s*.06} y={c-s*.19} width={s*.12} height={s*.1} rx={2} fill="#d4956a"/>
+  	<ellipse cx={c} cy={c-s*.3} rx={s*.19} ry={s*.21} fill="#d4956a"/>
+      {[-0.15,-0.07,0,0.07,0.15].map((ox,i)=><circle key={i} cx={c+ox*s} cy={c-s*.46} r={s*.08} fill="#1a0a05"/>)}
+  	<rect x={c-s*.19} y={c-s*.42} width={s*.38} height={s*.13} rx={3} fill="#1a0a05"/>
+  	<rect x={c-s*.22} y={c-s*.36} width={s*.06} height={s*.18} rx={3} fill="#1a0a05"/>
+  	<rect x={c+s*.16} y={c-s*.36} width={s*.06} height={s*.18} rx={3} fill="#1a0a05"/>
+  	<circle cx={c-s*.07} cy={c-s*.3} r={s*.038} fill="#2d6a2d"/>
+  	<circle cx={c+s*.07} cy={c-s*.3} r={s*.038} fill="#2d6a2d"/>
+  	<circle cx={c-s*.062} cy={c-s*.31} r={s*.014} fill="white"/>
+  	<circle cx={c+s*.078} cy={c-s*.31} r={s*.014} fill="white"/>
+      {acc==="scholar"
+        ?<><rect x={c-s*.16} y={c-s*.36} width={s*.13} height={s*.09} rx={s*.02} fill="none" stroke="#1a4aaa" strokeWidth={s*.022}/><rect x={c+s*.03} y={c-s*.36} width={s*.13} height={s*.09} rx={s*.02} fill="none" stroke="#1a4aaa" strokeWidth={s*.022}/><line x1={c-s*.03} y1={c-s*.315} x2={c+s*.03} y2={c-s*.315} stroke="#1a4aaa" strokeWidth={s*.02}/></>
+        :<><rect x={c-s*.14} y={c-s*.34} width={s*.11} height={s*.07} rx={s*.018} fill="none" stroke="#5c3317" strokeWidth={s*.016}/><rect x={c+s*.03} y={c-s*.34} width={s*.11} height={s*.07} rx={s*.018} fill="none" stroke="#5c3317" strokeWidth={s*.016}/><line x1={c-s*.03} y1={c-s*.305} x2={c+s*.03} y2={c-s*.305} stroke="#5c3317" strokeWidth={s*.016}/></>}
+      {acc==="crown"&&<><rect x={c-s*.13} y={c-s*.58} width={s*.26} height={s*.09} fill={C.gold3} rx={2}/>{[-0.09,0,0.09].map((ox,i)=><polygon key={i} points={`${c+ox*s},${c-s*.58} ${c+ox*s-s*.05},${c-s*.73} ${c+ox*s+s*.05},${c-s*.73}`} fill={C.gold3}/>)}</>}
+  	<path d={`M${c-s*.05} ${c-s*.19} Q${c} ${c-s*.12} ${c+s*.05} ${c-s*.19}`} fill="none" stroke="#8b5c3a" strokeWidth={s*.018} strokeLinecap="round"/>
+  	<rect x={c+s*.26} y={c-s*.26} width={s*.045} height={s*.52} rx={2} fill={C.gold2} transform={`rotate(14,${c+s*.3},${c})`}/>
+  	<rect x={c+s*.19} y={c-s*.06} width={s*.17} height={s*.045} rx={2} fill="#888" transform={`rotate(14,${c+s*.3},${c})`}/>
+  	<ellipse cx={c-s*.3} cy={c-s*.03} rx={s*.1} ry={s*.13} fill="#222"/>
+  	<ellipse cx={c-s*.3} cy={c-s*.03} rx={s*.06} ry={s*.08} fill={C.gold2} opacity=".7"/>
+	</svg>
+  );
+});
+ 
+const Dragon = memo(function Dragon({stage=0,color=C.green2,size=56,fire=C.gold2}) {
+  const s=size,c=s/2;
+  if(stage===0) return(
+	<svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{filter:`drop-shadow(0 0 8px ${fire}66)`, animation:'float 2s ease-in-out infinite'}}>
+  	<ellipse cx={c} cy={c+s*.08} rx={s*.3} ry={s*.36} fill="#3a3530" stroke="#555" strokeWidth="1.5"/>
+  	<ellipse cx={c} cy={c+s*.08} rx={s*.2} ry={s*.25} fill="#2a2520" opacity=".5"/>
+  	<circle cx={c} cy={c-s*.08} r={s*.05} fill={fire} opacity=".6"><animate attributeName="opacity" values=".6;.2;.6" dur="2s" repeatCount="indefinite"/></circle>
+  	<text x={c} y={c+s*.22} textAnchor="middle" fontSize={s*.3} fill="#888">🥚</text>
+	</svg>
+  );
+  return(
+	<svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{filter:`drop-shadow(0 0 ${stage*8}px ${fire}88)`, animation:'floatBig 2.5s ease-in-out infinite'}}>
+      {stage>=2&&<><polygon points={`${c-s*.1},${c-s*.1} ${c-s*.7},${c-s*.5} ${c-s*.74},${c+s*.1} ${c-s*.1},${c+s*.2}`} fill={color} opacity=".7"/><polygon points={`${c+s*.1},${c-s*.1} ${c+s*.7},${c-s*.5} ${c+s*.74},${c+s*.1} ${c+s*.1},${c+s*.2}`} fill={color} opacity=".7"/></>}
+  	<ellipse cx={c} cy={c+s*.1} rx={s*.28} ry={s*.3} fill={color}/>
+  	<circle cx={c} cy={c-s*.1} r={s*.24} fill={color}/>
+  	<polygon points={`${c-s*.13},${c-s*.28} ${c-s*.05},${c-s*.47} ${c+s*.02},${c-s*.28}`} fill={color}/>
+  	<polygon points={`${c+s*.02},${c-s*.28} ${c+s*.12},${c-s*.47} ${c+s*.22},${c-s*.28}`} fill={color}/>
+  	<circle cx={c-s*.09} cy={c-s*.13} r={s*.055} fill="#fff" opacity=".95"/>
+  	<circle cx={c+s*.09} cy={c-s*.13} r={s*.055} fill="#fff" opacity=".95"/>
+  	<circle cx={c-s*.08} cy={c-s*.13} r={s*.03} fill="#0a0805"/>
+  	<circle cx={c+s*.1} cy={c-s*.13} r={s*.03} fill="#0a0805"/>
+  	<circle cx={c-s*.06} cy={c-s*.145} r={s*.01} fill="white"/>
+  	<circle cx={c+s*.12} cy={c-s*.145} r={s*.01} fill="white"/>
+  	<path d={`M${c+s*.28} ${c+s*.1} Q${c+s*.45} ${c} ${c+s*.4} ${c-s*.2}`} fill="none" stroke={color} strokeWidth={s*.065} strokeLinecap="round"/>
+      {stage>=3&&<circle cx={c} cy={c-s*.1} r={s*.3} fill="none" stroke={fire} strokeWidth="2.5" opacity=".4"><animate attributeName="r" values={`${s*.27};${s*.35};${s*.27}`} dur="1.5s" repeatCount="indefinite"/></circle>}
+      {stage>=2&&<circle cx={c} cy={c-s*.1} r={s*.35} fill="none" stroke={fire} strokeWidth="1" opacity=".2"><animate attributeName="r" values={`${s*.35};${s*.45};${s*.35}`} dur="2s" repeatCount="indefinite"/></circle>}
+	</svg>
+  );
+});
+ 
+// ─── UI ATOMS ─────────────────────────────────────────────────
+const Bar = memo(function Bar({value,max,color,h=8,label,val,animated=false,rainbow=false}) {
+  const pct = max>0 ? Math.min(100,Math.round(value/max*100)) : 0;
+  const bg = rainbow
+	? 'linear-gradient(90deg,#ff6644,#ffe066,#7fff6a,#4a90e2,#c77dff,#ff69b4)'
+	: `linear-gradient(90deg,${color}88,${color},${color}dd)`;
+  return (
+	<div style={{marginBottom:8}}>
+      {label&&<div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"#888",marginBottom:3,fontFamily:PX}}>
+        <span>{label}</span><span style={{color}}>{val||`${value}/${max}`}</span>
+  	</div>}
+  	<div style={{height:h,background:"#111",borderRadius:h,overflow:"hidden",border:"1px solid #1a2a1a",position:'relative'}}>
+    	<div style={{
+          height:"100%",width:pct+"%",
+      	background: bg,
+          backgroundSize: rainbow ? '200% 100%' : undefined,
+          transition:"width .6s cubic-bezier(.34,1.56,.64,1)",
+          borderRadius:h,
+      	boxShadow: animated ? `0 0 12px ${color}, 0 0 24px ${color}66` : 'none',
+      	animation: rainbow ? 'shimmer 2s linear infinite' : animated ? 'progressGlow 1.5s ease-in-out infinite' : 'none',
+    	}}/>
+    	{animated && pct > 5 && (
+      	<div style={{position:'absolute',top:0,left:`${pct-3}%`,width:'8%',height:'100%',background:'linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent)',animation:'shimmer 1.5s linear infinite',borderRadius:h}}/>
+    	)}
+  	</div>
+	</div>
+  );
+});
+ 
+function TapBtn({children,onClick,color=C.gold2,outline,sm,full,disabled,style={},glow=false}) {
+  const [pressing, setPressing] = useState(false);
+  const handleClick = (e) => {
+	if (disabled) return;
+	SFX.tap();
+	VIB.tap();
+	onClick?.(e);
+  };
+  return (
+	<button
+      onPointerDown={()=>!disabled&&setPressing(true)}
+      onPointerUp={()=>setPressing(false)}
+      onPointerLeave={()=>setPressing(false)}
+      onClick={handleClick}
+      disabled={disabled}
+  	style={{
+        width:full?"100%":undefined, minHeight:sm?42:50,
+        padding:sm?"0 16px":"0 22px", fontSize:sm?12:14,
+    	fontFamily:PX, fontWeight:700, letterSpacing:".8px",
+        borderRadius:12, border:`2px solid ${disabled?"#222":color}`,
+        background:outline?"transparent":`${color}20`,
+        color:disabled?"#333":color, cursor:disabled?"default":"pointer",
+        boxShadow:disabled?"none":glow?`0 4px 0 rgba(0,0,0,.6), 0 0 16px ${color}66, 0 0 32px ${color}33`:`0 4px 0 rgba(0,0,0,.6), 0 0 10px ${color}22`,
+        transition:"all .08s",
+    	transform: pressing ? 'scale(0.94) translateY(2px)' : 'scale(1) translateY(0)',
+    	...style,
+        WebkitTapHighlightColor:'transparent',
+        touchAction:'manipulation',
+  	}}
+    >{children}</button>
+  );
+}
+ 
+function SecTitle({children,color=C.gold3,icon}) {
+  return (
+	<div style={{display:"flex",alignItems:"center",gap:8,margin:"18px 0 12px",fontSize:11,color,fontFamily:PX,letterSpacing:1.5}}>
+      {icon&&<span style={{fontSize:15}}>{icon}</span>}
+  	<div style={{flex:1,height:1,background:`linear-gradient(90deg,${color}44,transparent)`}}/>
+  	<span style={{textShadow:`0 0 8px ${color}`}}>{children}</span>
+  	<div style={{flex:1,height:1,background:`linear-gradient(90deg,transparent,${color}44)`}}/>
+	</div>
+  );
+}
+ 
+function Sheet({children,onClose,title}) {
+  return (
+	<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.88)",zIndex:100,display:"flex",flexDirection:"column",justifyContent:"flex-end"}} onClick={onClose}>
+  	<div onClick={e=>e.stopPropagation()} style={{background:"linear-gradient(180deg,#0c180c,#060f06)",borderRadius:"24px 24px 0 0",maxHeight:"93vh",overflowY:"auto",border:`1px solid ${C.gold2}55`,borderBottom:"none",animation:'slideUp .28s cubic-bezier(.34,1.56,.64,1)',boxShadow:`0 -8px 40px rgba(0,0,0,.8), 0 -2px 0 ${C.gold2}22`}}>
+    	<div style={{display:"flex",justifyContent:"center",padding:"14px 0 0"}}>
+      	<div style={{width:44,height:5,borderRadius:3,background:"#333"}}/>
+    	</div>
+        {title&&<div style={{fontSize:13,color:C.gold3,fontFamily:PX,letterSpacing:1.5,textAlign:"center",padding:"8px 16px 0",textShadow:`0 0 12px ${C.gold2}`}}>{title}</div>}
+    	<div style={{padding:"14px 16px 36px"}}>{children}</div>
+  	</div>
+	</div>
+  );
+}
+ 
+const Cal = memo(function Cal({year,month,onDay,getColor,getDot,sel}) {
+  const td=todayStr(), days=daysInMonth(year,month), first=firstDay(year,month);
+  const cells=[];
+  for(let i=0;i<first;i++) cells.push(null);
+  for(let d=1;d<=days;d++) cells.push(d);
+  return (
+	<div>
+  	<div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",marginBottom:4}}>
+        {DAYS_S.map((d,i)=><div key={i} style={{textAlign:"center",fontSize:10,color:"#555",fontFamily:PX,padding:"4px 0"}}>{d}</div>)}
+  	</div>
+  	<div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3}}>
+        {cells.map((d,i)=>{
+      	if(!d) return <div key={"e"+i}/>;
+      	const ds=`${year}-${String(month+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+      	const isT=ds===td, isS=ds===sel;
+      	const bg=getColor?.(ds)||null, dot=getDot?.(ds)||null;
+      	return (
+        	<div key={d} onClick={()=>{ SFX.tap(); onDay?.(ds); }} style={{textAlign:"center",padding:"7px 2px",fontSize:11,fontFamily:PX,cursor:onDay?"pointer":"default",borderRadius:8,border:`1px solid ${isS?C.gold3:isT?C.gold2+"88":"rgba(255,255,255,.06)"}`,background:bg||(isS?"rgba(201,162,39,.25)":"rgba(0,0,0,.35)"),color:isT?C.gold3:"#bbb",transition:'all .15s',boxShadow:isT?`0 0 8px ${C.gold2}44`:isS?`0 0 10px ${C.gold3}44`:'none',WebkitTapHighlightColor:'transparent'}}>
+              {d}{dot&&<div style={{fontSize:7,color:C.gold2,lineHeight:1}}>{dot}</div>}
+            </div>
+      	);
+    	})}
+  	</div>
+	</div>
+  );
+});
+ 
+// ─── ANIMATED BACKGROUND ──────────────────────────────────────
+function AnimatedBG({ color }) {
+  const stars = useRef(Array.from({length:30},()=>({
+	x: Math.random()*100, y: Math.random()*100,
+	size: Math.random()*2.5+0.5, delay: Math.random()*4,
+	speed: 2+Math.random()*3,
+  }))).current;
+  return (
+	<div style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:0,overflow:'hidden'}}>
+      {stars.map((s,i)=>(
+    	<div key={i} style={{
+          position:'absolute', left:`${s.x}%`, top:`${s.y}%`,
+          width:s.size, height:s.size, borderRadius:'50%',
+          background:i%3===0?color:i%3===1?C.gold2:'white',
+          opacity:0.35,
+          animation:`pulse ${s.speed}s ease-in-out infinite`,
+          animationDelay:`${s.delay}s`,
+      	boxShadow:`0 0 ${s.size*3}px ${i%3===0?color:C.gold2}`,
+    	}}/>
+  	))}
+  	{/* Floating orbs */}
+      {[0,1,2].map(i=>(
+    	<div key={`orb${i}`} style={{
+          position:'absolute',
+          left:`${20+i*30}%`, top:`${30+i*20}%`,
+      	width: 80+i*40, height: 80+i*40,
+          borderRadius:'50%',
+          background:`radial-gradient(circle, ${color}08, transparent)`,
+          animation:`float ${4+i*2}s ease-in-out infinite`,
+          animationDelay:`${i*1.3}s`,
+    	}}/>
+  	))}
+	</div>
+  );
+}
+ 
+// ─── LEVEL UP OVERLAY ─────────────────────────────────────────
+function LevelUpOverlay({ level, title, color }) {
+  return (
+	<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.94)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300}}>
+  	<div style={{textAlign:"center",animation:'bounceIn .5s cubic-bezier(.34,1.56,.64,1)'}}>
+    	<div style={{position:'relative',display:'inline-block',marginBottom:16}}>
+      	<div style={{fontSize:80,animation:'spin 1.2s linear infinite',display:'block'}}>⭐</div>
+      	<div style={{position:'absolute',inset:-20,borderRadius:'50%',border:`3px solid ${C.gold3}`,animation:'starBurst 2s ease-out forwards'}}/>
+      	<div style={{position:'absolute',inset:-40,borderRadius:'50%',border:`2px solid ${C.gold2}`,animation:'starBurst 2s ease-out .3s forwards'}}/>
+    	</div>
+    	<div style={{fontSize:28,fontFamily:PX,letterSpacing:4,animation:'rainbowText 1s infinite',textShadow:'0 0 30px currentColor'}}>LEVEL UP!</div>
+    	<div style={{fontSize:18,color:C.gold2,marginTop:10,fontFamily:PX,textShadow:`0 0 16px ${C.gold2}`}}>LEVEL {level}</div>
+    	<div style={{fontSize:12,color:"#888",marginTop:6,fontFamily:PX,letterSpacing:2}}>{title}</div>
+    	<div style={{display:'flex',justifyContent:'center',gap:12,marginTop:20,fontSize:26}}>
+      	{['✨','⭐','✨','🌟','✨'].map((e,i)=>(
+        	<span key={i} style={{animation:`bounce ${0.5+i*.1}s ease infinite`,animationDelay:`${i*.08}s`}}>{e}</span>
+      	))}
+    	</div>
+  	</div>
+	</div>
+  );
+}
+ 
+// ─── SETUP ────────────────────────────────────────────────────
+function Setup({onDone}) {
+  const [step,setStep]=useState(0);
+  const [name,setName]=useState("");
+  const [color,setColor]=useState("#2ecc40");
+  return (
+	<div style={{minHeight:"100dvh",background:`radial-gradient(ellipse at 50% -20%,#1a1000,${C.bg} 65%)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"20px 16px",fontFamily:PX,position:'relative',overflow:'hidden'}}>
+      <style>{GLOBAL_CSS}</style>
+  	<AnimatedBG color={color}/>
+  	<div style={{textAlign:"center",marginBottom:24,position:'relative',zIndex:2}}>
+    	<div style={{border:`3px solid ${C.gold2}`,padding:"12px 22px",background:"linear-gradient(135deg,#1a0f00,#2a1800)",boxShadow:`0 0 40px ${C.gold2}55, 0 0 80px ${C.gold2}22`,display:"inline-block",borderRadius:6,position:"relative"}}>
+      	<div style={{position:"absolute",top:-6,left:10,width:12,height:12,background:C.green2,borderRadius:'50%',border:`2px solid ${C.green3}`,animation:'pulse 1.5s infinite',boxShadow:`0 0 8px ${C.green2}`}}/>
+      	<div style={{position:"absolute",top:-6,right:10,width:12,height:12,background:C.green2,borderRadius:'50%',border:`2px solid ${C.green3}`,animation:'pulse 1.5s infinite .75s',boxShadow:`0 0 8px ${C.green2}`}}/>
+      	<div style={{fontSize:20,color:C.gold3,lineHeight:1.4,textShadow:`0 0 20px ${C.gold2}`,animation:'neonPulse 2s ease-in-out infinite',letterSpacing:2}}>EL MUNDO DE GAIA</div>
+      	<div style={{fontSize:11,color:C.gold2,marginTop:3,letterSpacing:3}}>LEGEND OF ALE</div>
+    	</div>
+  	</div>
+  	<div style={{display:"flex",justifyContent:"center",alignItems:"flex-end",gap:24,marginBottom:24,position:'relative',zIndex:2}}>
+    	<div style={{opacity:.7,transform:'scale(0.9)'}}><Dragon stage={1} color={color} size={75} fire={color}/></div>
+    	<Ale size={108} glow dc={color} animated/>
+    	<div style={{opacity:.5,transform:'scale(0.8)'}}><Dragon stage={0} color={color} size={52} fire={color}/></div>
+  	</div>
+  	<div style={{width:"100%",maxWidth:400,background:"rgba(0,0,0,.9)",border:`2px solid ${C.gold2}`,borderRadius:16,padding:24,boxShadow:"0 8px 40px rgba(0,0,0,.8)",position:'relative',zIndex:2,backdropFilter:'blur(10px)'}}>
+        {step===0&&(
+      	<div style={{textAlign:"center",animation:'slideUp .4s ease-out'}}>
+        	<div style={{fontSize:12,color:C.gold3,marginBottom:14,letterSpacing:2,textShadow:`0 0 8px ${C.gold3}`}}>◆ FORGE YOUR LEGEND ◆</div>
+        	<div style={{fontSize:12,color:"#aaa",lineHeight:2,marginBottom:20,fontStyle:"italic",borderLeft:`2px solid ${C.gold1}`,paddingLeft:14,textAlign:"left"}}>"In Gaia, a warrior finds a Stone Egg. Inside sleeps a dragon that wakes only with your discipline."</div>
+        	<TapBtn onClick={()=>setStep(1)} full glow color={C.gold3}>▶ BEGIN ADVENTURE</TapBtn>
+      	</div>
+    	)}
+        {step===1&&(
+      	<div style={{animation:'slideUp .4s ease-out'}}>
+        	<div style={{fontSize:12,color:C.gold3,marginBottom:12,letterSpacing:2,textShadow:`0 0 8px ${C.gold3}`}}>🐉 NAME YOUR DRAGON</div>
+        	<input value={name} onChange={e=>setName(e.target.value)}
+              onKeyDown={e=>e.key==="Enter"&&name.trim()&&setStep(2)}
+              placeholder="Dragon name…" autoFocus
+              style={{width:"100%",padding:"16px",fontFamily:PX,fontSize:16,background:"#000",border:`2px solid ${C.gold2}66`,color:C.parchment,outline:"none",marginBottom:14,borderRadius:10,textAlign:"center",boxSizing:"border-box",boxShadow:`0 0 12px ${C.gold2}22`}}/>
+        	<div style={{display:"flex",gap:10}}>
+              <TapBtn onClick={()=>setStep(0)} color="#555" sm full>← BACK</TapBtn>
+              <TapBtn onClick={()=>name.trim()&&setStep(2)} full disabled={!name.trim()} glow>CONTINUE →</TapBtn>
+            </div>
+      	</div>
+    	)}
+        {step===2&&(
+      	<div style={{animation:'slideUp .4s ease-out'}}>
+        	<div style={{fontSize:12,color:C.gold3,marginBottom:12,letterSpacing:2}}>🔥 FIRE COLOR</div>
+        	<div style={{display:"flex",flexWrap:"wrap",gap:12,justifyContent:"center",marginBottom:14}}>
+              {FIRE_COLORS.map(fc=>(
+                <div key={fc} onClick={()=>{SFX.tap();VIB.tap();setColor(fc);}} style={{width:44,height:44,background:fc,borderRadius:10,border:`3px solid ${color===fc?"#fff":"transparent"}`,cursor:"pointer",boxShadow:color===fc?`0 0 24px ${fc}, 0 0 48px ${fc}44, 0 0 8px #fff`:"none",transition:'all .2s',transform:color===fc?'scale(1.15)':'scale(1)'}}/>
+          	))}
+            </div>
+        	<div style={{display:"flex",justifyContent:"center",margin:"12px 0"}}><Dragon stage={1} color={color} size={88} fire={color}/></div>
+        	<div style={{display:"flex",gap:10}}>
+              <TapBtn onClick={()=>setStep(1)} color="#555" sm full>← BACK</TapBtn>
+              <TapBtn onClick={()=>setStep(3)} full glow color={color}>CONTINUE →</TapBtn>
+            </div>
+      	</div>
+    	)}
+        {step===3&&(
+      	<div style={{textAlign:"center",animation:'slideUp .4s ease-out'}}>
+        	<Dragon stage={1} color={color} size={100} fire={color}/>
+        	<div style={{fontSize:18,fontWeight:700,color,marginTop:12,letterSpacing:3,animation:'rainbowText 3s infinite',textShadow:`0 0 20px ${color}`}}>{name.toUpperCase()}</div>
+        	<div style={{fontSize:11,color:"#888",margin:"12px 0 18px",fontStyle:"italic",lineHeight:2,padding:"10px 14px",border:`1px solid ${C.gold1}33`,borderRadius:8,background:"rgba(0,0,0,.4)"}}>"30 days of ≥90% discipline will hatch {name} into an Elder Dragon."</div>
+        	<TapBtn onClick={()=>{ VIB.levelUp(); onDone({dragonName:name,dragonColor:color}); }} full color={C.gold3} glow>⚔️ FORGE THE DESTINY</TapBtn>
+      	</div>
+    	)}
+  	</div>
+	</div>
+  );
+}
+ 
+// ─── MAIN APP ─────────────────────────────────────────────────
+export default function App() {
+  const [state, dispatch] = useReducer(reducer, null, safeLoad);
+  const [tab, setTab] 	= useState("home");
+  const [sheet, setSheet] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const [lvlUp, setLvlUp] = useState(false);
+  const [screenFlash, setScreenFlash] = useState(null);
+  const [combo, setCombo]  = useState(0);
+  const [xpPopups, setXpPopups] = useState([]);
+  const comboTimer = useRef(null);
+  const { particles, spawnParticles, spawnRainbow } = useParticles();
+  const { ripples, addRipple } = useRipple();
+ 
+  const [dDate,  setDDate]  = useState(todayStr());
+  const [dYear,  setDYear]  = useState(new Date().getFullYear());
+  const [dMonth, setDMonth] = useState(new Date().getMonth());
+  const [dText,  setDText]  = useState("");
+  const [dMood,  setDMood]  = useState("");
+  const [dTags,  setDTags]  = useState([]);
+  const [tagIn,  setTagIn]  = useState("");
+  const [dOLoad, setDOLoad] = useState(false);
+ 
+  const [cYear,  setCYear]  = useState(new Date().getFullYear());
+  const [cMonth, setCMonth] = useState(new Date().getMonth());
+ 
+  const [oMsgs,  setOMsgs]  = useState([]);
+  const [oIn,	setOIn]    = useState("");
+  const [oLoad,  setOLoad]  = useState(false);
+ 
+  const [fName, 	setFName] 	= useState("");
+  const [fCal,  	setFCal]  	= useState("");
+  const [fPhoto,	setFPhoto]	= useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
+ 
+  const chatRef = useRef(null);
+  const fileRef = useRef(null);
+  const stRef   = useRef(state);
+  stRef.current = state;
+ 
+  useEffect(()=>{ try{ localStorage.setItem(SAVE_KEY,JSON.stringify(state)); }catch{} },[state]);
+  useEffect(()=>{
+    if(!state.setupDone) return;
+	const t=todayStr();
+    if(state.currentDate!==t) dispatch({type:"ROLL_DAY",today:t});
+  },[state.setupDone,state.currentDate]);
+  useEffect(()=>{
+    if(state.levelUpPending){
+  	setLvlUp(true);
+  	SFX.levelUp();
+  	VIB.levelUp();
+      triggerScreenFlash(C.gold3);
+      setTimeout(()=>{ setLvlUp(false); dispatch({type:"CLEAR_LVL"}); },3000);
+	}
+  },[state.levelUpPending]);
+  useEffect(()=>{ if(chatRef.current) chatRef.current.scrollTop=chatRef.current.scrollHeight; },[oMsgs]);
+ 
+  const triggerScreenFlash = useCallback((color) => {
+    setScreenFlash(color);
+    setTimeout(()=>setScreenFlash(null), 600);
+  }, []);
+ 
+  const showFlash = useCallback((msg,color=C.gold3)=>{
+    setFlash({msg,color}); setTimeout(()=>setFlash(null),2400);
+  },[]);
+ 
+  const spawnXP = useCallback((xp, color) => {
+	const id = Date.now() + Math.random();
+	const x = window.innerWidth / 2 - 50;
+	const y = window.innerHeight * 0.38;
+	setXpPopups(p => [...p, {id, xp, color, x, y}]);
+	setTimeout(() => setXpPopups(p => p.filter(i => i.id !== id)), 1300);
+  }, []);
+ 
+  const triggerCombo = useCallback(() => {
+	setCombo(c => {
+  	const next = c + 1;
+      clearTimeout(comboTimer.current);
+      comboTimer.current = setTimeout(() => setCombo(0), 3500);
+  	VIB.combo(next);
+  	return next;
+	});
+  }, []);
+ 
+  if(!state.setupDone) return <Setup onDone={d=>dispatch({type:"SETUP",...d})}/>;
+ 
+  const today	= todayStr();
+  const level	= getLevel(state.xp);
+  const xpThis   = state.xp - xpForLevel(level);
+  const xpRange  = xpForLevel(level+1) - xpForLevel(level);
+  const done 	= Object.values(state.pillars).filter(Boolean).length;
+  const comp 	= calcComp(state.pillars);
+  const stage	= getStage(state.hpEgg);
+  const totalCal = state.meals.reduce((a,m)=>a+m.cal,0);
+  const challenge= CHALLENGES[new Date().getDay()%CHALLENGES.length];
+  const wisdom   = DRAGON_WISDOM[stage][state.wisdomIndex%DRAGON_WISDOM[stage].length];
+  const shadow   = comp<50&&done>0;
+  const allDone  = done===6;
+  const bg   	= shadow
+    ?`radial-gradient(ellipse at 50% 0%,#1a0530,${C.bg})`
+    :allDone?`radial-gradient(ellipse at 50% -10%,#001a06,${C.bg})`
+    :`radial-gradient(ellipse at 50% 0%,#0a1a08,${C.bg})`;
+ 
+  function buildSys() {
+	const s=stRef.current;
+	return `You are the Oracle of Gaia in "El Mundo de Gaia: Legend of Ale" — a SNES RPG on mobile. Ale (Alejandra) studies psychology and English (A2). Dragon: ${s.dragonName} (${STAGES[getStage(s.hpEgg)]}·${s.hpEgg}/30). STATE: Lv${getLevel(s.xp)}·${getTitle(getLevel(s.xp),s.streak)}·XP:${s.xp}·Streak:${s.streak}d·Pillars:${Object.values(s.pillars).filter(Boolean).length}/6·Water:${s.water}/8. PHILOSOPHY: Tao Te Ching + Freud/Jung/Skinner/Rogers. Simple A2 English. Max 3 short paragraphs. FORMAT: [VISUAL]·[ORACLE]·[QUEST]`;
+  }
+ 
+  function handlePillar(id, e) {
+    if(id==="gym"&&!state.pillars.gym){ SFX.tap(); VIB.tap(); setSheet("gym"); return; }
+	const p = PILLARS.find(x=>x.id===id);
+	const wasChecked = state.pillars[id];
+    dispatch({type:"TOGGLE",id});
+	if(!wasChecked) {
+  	SFX.coin();
+  	VIB.success();
+  	triggerCombo();
+      triggerScreenFlash(C.green2 + '33');
+  	spawnXP(p.xp, C.green3);
+  	if(e) {
+        spawnParticles(e.clientX, e.clientY, [C.green3, C.gold3, C.lime], 20, 'mixed');
+        addRipple(e.clientX, e.clientY, C.green3);
+  	}
+      showFlash(`+${p.xp} XP · ${p.icon} ${p.name}!`, C.green3);
+  	const nextDone = Object.values({...state.pillars,[id]:true}).filter(Boolean).length;
+      if(nextDone===6){
+        setTimeout(()=>{
+      	SFX.boss(); VIB.boss();
+          triggerScreenFlash(C.gold3);
+      	if(e) spawnRainbow(e.clientX, e.clientY);
+    	},300);
+        setTimeout(()=>{
+          SFX.powerUp();
+    	},800);
+  	}
+	} else {
+  	SFX.error(); VIB.error();
+	}
+  }
+ 
+  function confirmGym(muscle) {
+    dispatch({type:"GYM_MUSCLE",muscle});
+    dispatch({type:"TOGGLE",id:"gym"});
+	SFX.coin(); VIB.success(); triggerCombo();
+	spawnXP(100, C.green3);
+    triggerScreenFlash(C.green2 + '33');
+    spawnParticles(window.innerWidth/2, window.innerHeight/2, [C.green3, C.gold3], 20, 'star');
+	showFlash(`+100 XP · 💪 GYM (${muscle})`,C.green3);
+	setSheet(null);
+  }
+ 
+  async function handlePhoto(e) {
+	const file=e.target.files?.[0]; if(!file) return;
+	const reader=new FileReader();
+    reader.onload=async ev=>{
+  	const url=ev.target.result; setFPhoto(url); setAnalyzing(true);
+  	try{
+    	const b64=url.split(",")[1];
+    	const r=await API.analyzeFood(b64);
+        setFName(r.food||""); setFCal(String(r.calories||""));
+    	showFlash(`🔍 ${r.food} ≈ ${r.calories} kcal`,C.orange);
+  	}catch{ setFName("Food"); }
+      setAnalyzing(false);
+	};
+    reader.readAsDataURL(file);
+  }
+ 
+  function addMeal() {
+    if(!fName.trim()&&!fCal) return;
+	const cal=parseInt(fCal)||0;
+    dispatch({type:"ADD_MEAL",meal:{name:fName||"Food",cal,photo:fPhoto,time:new Date().toLocaleTimeString("en",{hour:"2-digit",minute:"2-digit"})}});
+	SFX.tap(); VIB.tap();
+    spawnParticles(window.innerWidth/2, window.innerHeight*.5, [C.orange, C.gold3], 12);
+    setFName(""); setFCal(""); setFPhoto(null);
+	showFlash(`+${cal} kcal added`,C.orange);
+  }
+ 
+  function loadDiary(ds) {
+	setDDate(ds);
+	const e=state.diaryEntries?.[ds]||{};
+    setDText(e.text||""); setDMood(e.mood||""); setDTags(e.tags||[]);
+  }
+ 
+  function saveDiary() {
+    dispatch({type:"DIARY",date:dDate,entry:{text:dText,mood:dMood,tags:dTags}});
+	SFX.seal(); VIB.success();
+    spawnParticles(window.innerWidth/2, window.innerHeight*.5, [C.gold3, C.gold2], 16, 'star');
+	showFlash("📖 Page sealed",C.gold3);
+  }
+ 
+  async function diaryOracle() {
+	if(!dText.trim()) return; setDOLoad(true);
+	try{ const c=await API.diaryComment(dText); dispatch({type:"ORACLE_COMMENT",date:dDate,comment:c}); }
+	catch{}
+	setDOLoad(false);
+  }
+ 
+  async function sendOracle(t) {
+	const text=t||oIn.trim(); if(!text||oLoad) return;
+    setOIn("");
+	SFX.tap();
+	const nm=[...oMsgs,{role:"user",content:text}];
+	setOMsgs(nm); setOLoad(true);
+	try{
+  	const r=await API.oracleChat(nm,buildSys());
+      setOMsgs(p=>[...p,{role:"assistant",content:r}]);
+  	SFX.tap();
+	}catch{ setOMsgs(p=>[...p,{role:"assistant",content:"The Oracle sleeps in the ruins…"}]); }
+	setOLoad(false);
+  }
+ 
+  function handleWater(n) {
+	if(state.water >= 8) return;
+	const prev = state.water;
+    dispatch({type:"WATER",n});
+	SFX.water(); VIB.water();
+    spawnParticles(window.innerWidth/2, window.innerHeight*.6, [C.blue3, C.blue4, C.cyan], 10);
+	if(prev + n >= 8) {
+  	SFX.seal(); VIB.success();
+      triggerScreenFlash(C.blue3+'44');
+      spawnParticles(window.innerWidth/2, window.innerHeight*.5, [C.blue3, C.cyan, '#fff'], 28, 'mixed');
+	}
+  }
+ 
+  const inp = {
+	fontFamily:PX, fontSize:14, background:"#000",
+	border:`2px solid ${C.gold2}33`, borderRadius:8,
+	color:C.text, padding:"12px 14px", outline:"none",
+    width:"100%", boxSizing:"border-box",
+  };
+  const ta = {...inp, resize:"none", lineHeight:1.8, color:C.parchment};
+ 
+  // ─── SHEETS ─────────────────────────────────────────────────
+  const GymSheet = sheet==="gym" && (
+	<Sheet onClose={()=>setSheet(null)} title="💪 MUSCLE GROUP">
+  	<div style={{display:"flex",flexDirection:"column",gap:10,paddingTop:8}}>
+        {MUSCLE_GROUPS.map(mg=><TapBtn key={mg} onClick={()=>confirmGym(mg)} color={C.green3} full glow>{mg}</TapBtn>)}
+    	<TapBtn onClick={()=>setSheet(null)} color="#555" full>CANCEL</TapBtn>
+  	</div>
+	</Sheet>
+  );
+ 
+  const DragonSheet = sheet==="dragon" && (
+	<Sheet onClose={()=>setSheet(null)} title={`🐉 ${state.dragonName.toUpperCase()}`}>
+  	<div style={{textAlign:"center",marginBottom:14}}>
+    	<Dragon stage={stage} color={state.dragonColor} size={100} fire={state.dragonColor}/>
+    	<div style={{fontSize:11,color:"#666",marginTop:4,fontFamily:PX}}>{STAGES[stage]} · {state.hpEgg}/30 HP_EGG</div>
+  	</div>
+  	<div style={{background:"rgba(0,0,0,.6)",border:`1px solid ${state.dragonColor}44`,borderRadius:12,padding:16,marginBottom:14,fontSize:13,color:"#c5b8e8",lineHeight:2,fontStyle:"italic",textAlign:"center",boxShadow:`inset 0 0 20px ${state.dragonColor}11`}}>"{wisdom}"</div>
+  	<TapBtn onClick={()=>dispatch({type:"NEXT_WISDOM"})} color={state.dragonColor} full sm glow>NEXT WISDOM ▶</TapBtn>
+  	<Bar value={state.hpEgg} max={30} color={state.dragonColor} h={12} label="EGG GROWTH" val={`${state.hpEgg}/30`} animated/>
+  	<div style={{marginTop:14,marginBottom:10,fontSize:11,color:"#888",fontFamily:PX,letterSpacing:1.5}}>SCALE COLOR</div>
+  	<div style={{display:"flex",flexWrap:"wrap",gap:12,justifyContent:"center"}}>
+        {FIRE_COLORS.map(fc=>(
+      	<div key={fc} onClick={()=>{SFX.tap();VIB.tap();dispatch({type:"DRAGON_COLOR",v:fc});}} style={{width:40,height:40,background:fc,borderRadius:10,border:`3px solid ${state.dragonColor===fc?"#fff":"transparent"}`,cursor:"pointer",boxShadow:state.dragonColor===fc?`0 0 20px ${fc}, 0 0 40px ${fc}55`:"none",transition:'all .2s',transform:state.dragonColor===fc?'scale(1.15)':'scale(1)'}}/>
+    	))}
+  	</div>
+	</Sheet>
+  );
+ 
+  const ArmorySheet = sheet==="armory" && (
+	<Sheet onClose={()=>setSheet(null)} title="⚔️ WARRIOR'S ARMORY">
+  	<div style={{display:"flex",justifyContent:"center",marginBottom:16}}>
+    	<Ale size={110} glow dc={state.dragonColor} acc={state.accessory} animated/>
+  	</div>
+      {ACCESSORIES.map(ac=>(
+    	<div key={ac.id} onClick={()=>{SFX.tap();VIB.tap();dispatch({type:"ACCESSORY",v:ac.id});}} style={{display:"flex",alignItems:"center",gap:14,padding:"16px",border:`2px solid ${state.accessory===ac.id?C.gold2:"#1a2a1a"}`,borderRadius:12,background:state.accessory===ac.id?"rgba(201,162,39,.1)":"rgba(0,0,0,.4)",cursor:"pointer",marginBottom:10,transition:'all .2s',boxShadow:state.accessory===ac.id?`0 0 16px ${C.gold2}55`:"none",transform:state.accessory===ac.id?'scale(1.02)':'scale(1)'}}>
+      	<span style={{fontSize:26}}>{ac.icon}</span>
+      	<div style={{fontSize:13,color:state.accessory===ac.id?C.gold3:"#aaa",fontFamily:PX,flex:1}}>{ac.name}</div>
+          {state.accessory===ac.id&&<span style={{fontSize:18,color:C.gold3,animation:'bounceIn .3s ease'}}>✓</span>}
+    	</div>
+  	))}
+	</Sheet>
+  );
+ 
+  const DiarySheet = sheet==="diary" && (
+	<Sheet onClose={()=>setSheet(null)} title="📖 SOUL CHRONICLE">
+  	<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+    	<TapBtn onClick={()=>{ if(dMonth===0){setDMonth(11);setDYear(y=>y-1);}else setDMonth(m=>m-1); }} sm color={C.gold2}>◀</TapBtn>
+    	<span style={{fontSize:13,color:C.gold3,fontFamily:PX,textShadow:`0 0 8px ${C.gold2}`}}>{MONTHS_FULL[dMonth]} {dYear}</span>
+    	<TapBtn onClick={()=>{ if(dMonth===11){setDMonth(0);setDYear(y=>y+1);}else setDMonth(m=>m+1); }} sm color={C.gold2}>▶</TapBtn>
+  	</div>
+  	<Cal year={dYear} month={dMonth} sel={dDate} onDay={ds=>loadDiary(ds)}
+        getDot={ds=>state.diaryEntries?.[ds]?"✦":null}
+        getColor={ds=>state.diaryEntries?.[ds]?"rgba(201,162,39,.2)":null}/>
+  	<div style={{margin:"14px 0 10px",fontSize:12,color:C.gold3,fontFamily:PX,textShadow:`0 0 8px ${C.gold2}`}}>
+    	{new Date(dDate+"T12:00").toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"}).toUpperCase()}
+  	</div>
+  	<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:14}}>
+        {MOODS.map(m=>(
+      	<div key={m.id} onClick={()=>{SFX.tap();VIB.tap();setDMood(dMood===m.id?"":m.id);}} style={{padding:"10px 14px",border:`2px solid ${dMood===m.id?C.gold2:"#1a2a1a"}`,borderRadius:10,background:dMood===m.id?"rgba(201,162,39,.15)":"rgba(0,0,0,.4)",cursor:"pointer",fontSize:18,transition:'all .15s',boxShadow:dMood===m.id?`0 0 12px ${C.gold2}55`:"none",transform:dMood===m.id?'scale(1.15)':'scale(1)'}}>
+        	{m.icon}
+      	</div>
+    	))}
+  	</div>
+  	<textarea value={dText} onChange={e=>setDText(e.target.value)} rows={10}
+        placeholder="Write your thoughts, warrior… Speak freely. The Oracle listens."
+        style={{...ta,marginBottom:12,minHeight:220,fontSize:15,lineHeight:2,padding:"16px",border:`2px solid ${C.gold2}44`,borderRadius:14,background:"#020d02",boxShadow:`inset 0 0 24px rgba(0,0,0,.7), 0 0 0 1px ${C.gold1}22`}}/>
+  	<div style={{display:"flex",gap:8,marginBottom:10}}>
+    	<input value={tagIn} onChange={e=>setTagIn(e.target.value)}
+          onKeyDown={e=>{ if(e.key==="Enter"&&tagIn.trim()){ setDTags(t=>[...t,tagIn.trim()]); setTagIn(""); } }}
+          placeholder="#tag…" style={{...inp,flex:1}}/>
+    	<TapBtn onClick={()=>{ if(tagIn.trim()){ setDTags(t=>[...t,tagIn.trim()]); setTagIn(""); } }} sm color={C.gold2}>+TAG</TapBtn>
+  	</div>
+      {dTags.length>0&&(
+    	<div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12}}>
+          {dTags.map((t,i)=>(
+        	<span key={i} onClick={()=>setDTags(ts=>ts.filter((_,j)=>j!==i))} style={{padding:"5px 12px",border:`1px solid ${C.gold1}`,borderRadius:20,background:"rgba(201,162,39,.08)",fontSize:12,color:C.gold2,cursor:"pointer"}}>#{t} ✕</span>
+      	))}
+    	</div>
+  	)}
+      {state.diaryEntries?.[dDate]?.oracleComment&&(
+    	<div style={{padding:"12px 14px",border:`1px solid ${C.purple2}`,borderRadius:10,background:"rgba(123,47,190,.08)",marginBottom:12,fontSize:12,color:"#c5b8e8",lineHeight:1.9,boxShadow:`0 0 12px ${C.purple2}22`}}>
+      	<div style={{fontSize:10,color:C.purple3,marginBottom:5,fontFamily:PX,letterSpacing:1.5}}>🔮 THE ORACLE SPEAKS:</div>
+          {state.diaryEntries[dDate].oracleComment}
+    	</div>
+  	)}
+  	<div style={{display:"flex",gap:8}}>
+    	<TapBtn onClick={saveDiary} full glow>📖 SEAL PAGE</TapBtn>
+    	<TapBtn onClick={diaryOracle} color={C.purple2} sm disabled={!dText.trim()||dOLoad}>{dOLoad?"...":"🔮"}</TapBtn>
+  	</div>
+	</Sheet>
+  );
+ 
+  // ─── TABS ───────────────────────────────────────────────────
+  const TABS = [
+    {id:"home",  icon:"⚔️", label:"QUESTS"},
+    {id:"boss",  icon:"👹", label:"BOSS"},
+    {id:"altar", icon:"🍽️", label:"ALTAR"},
+    {id:"cycle", icon:"🌙", label:"CYCLE"},
+    {id:"oracle",icon:"🔮", label:"ORACLE"},
+  ];
+ 
+  const compColor = comp>=90?C.green2:comp<50?C.purple2:C.gold2;
+ 
+  return (
+	<div style={{height:"100dvh",background:bg,color:C.text,fontFamily:"system-ui,sans-serif",display:"flex",flexDirection:"column",overflow:"hidden",maxWidth:480,margin:"0 auto",position:"relative"}}>
+      <style>{GLOBAL_CSS}</style>
+  	<AnimatedBG color={state.dragonColor}/>
+      <ParticleCanvas particles={particles}/>
+  	<RippleLayer ripples={ripples}/>
+  	<ScreenFlash color={screenFlash} active={!!screenFlash}/>
+      {xpPopups.map(p=><XPPopup key={p.id} {...p}/>)}
+  	<ComboDisplay combo={combo}/>
+ 
+  	{GymSheet}
+  	{DragonSheet}
+  	{ArmorySheet}
+  	{DiarySheet}
+ 
+      {lvlUp&&<LevelUpOverlay level={level} title={getTitle(level,state.streak)} color={state.dragonColor}/>}
+ 
+      {flash&&(
+    	<div style={{position:"fixed",top:18,left:"50%",transform:"translateX(-50%)",zIndex:500,padding:"12px 20px",fontSize:13,fontWeight:700,whiteSpace:"nowrap",background:`linear-gradient(135deg,${flash.color}22,${flash.color}10)`,border:`2px solid ${flash.color}77`,borderRadius:28,color:flash.color,boxShadow:`0 6px 24px rgba(0,0,0,.7), 0 0 24px ${flash.color}55`,backdropFilter:"blur(12px)",fontFamily:PX,pointerEvents:"none",animation:'slideDown .25s cubic-bezier(.34,1.56,.64,1)',textShadow:`0 0 10px ${flash.color}`}}>
+      	{flash.msg}
+    	</div>
+  	)}
+ 
+  	{/* Top bar */}
+  	<div style={{background:"rgba(0,0,0,.88)",borderBottom:`1px solid ${C.gold2}33`,padding:"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0,position:'relative',zIndex:10,backdropFilter:'blur(8px)'}}>
+    	<div style={{fontSize:10,color:C.gold2,fontFamily:PX,letterSpacing:2,animation:'neonPulse 3s ease-in-out infinite',textShadow:`0 0 8px ${C.gold2}`}}>EL MUNDO DE GAIA</div>
+    	<div style={{display:"flex",gap:14,fontSize:12,fontFamily:PX}}>
+      	<span style={{color:C.green3,animation:state.streak>0?'pulse 2s infinite':'none',textShadow:state.streak>0?`0 0 8px ${C.green3}`:'none'}}>⚡{state.streak}d</span>
+      	<span style={{color:C.gold3,animation:'neonPulse 2s ease-in-out infinite',textShadow:`0 0 8px ${C.gold3}`}}>LV{level}</span>
+      	<span style={{color:state.dragonColor,textShadow:`0 0 8px ${state.dragonColor}`}}>🥚{state.hpEgg}/30</span>
+    	</div>
+  	</div>
+ 
+  	{/* Content */}
+  	<div style={{flex:1,overflowY:"auto",WebkitOverflowScrolling:"touch",position:'relative',zIndex:1}}>
+ 
+    	{/* ── HOME ── */}
+        {tab==="home"&&(
+      	<div style={{padding:"12px 16px 96px"}}>
+ 
+        	{/* Date */}
+        	<div style={{textAlign:"center",marginBottom:12,padding:"10px 16px",background:`linear-gradient(90deg,rgba(201,162,39,.06),rgba(201,162,39,.12),rgba(201,162,39,.06))`,border:`1px solid ${C.gold2}44`,borderRadius:12,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
+          	<span style={{fontSize:13}}>📅</span>
+          	<span style={{fontSize:12,color:C.gold2,fontFamily:PX,letterSpacing:1.5,fontWeight:700,textShadow:`0 0 8px ${C.gold1}`}}>{formatDisplayDate()}</span>
+            </div>
+ 
+        	{/* Hero Card */}
+        	<div style={{background:"linear-gradient(135deg,rgba(0,0,0,.7),rgba(0,0,0,.5))",border:`1px solid ${state.dragonColor}44`,borderRadius:16,padding:"16px",marginBottom:16,display:"flex",alignItems:"center",gap:14,boxShadow:`0 4px 30px ${state.dragonColor}15, 0 0 0 1px ${state.dragonColor}22`,backdropFilter:'blur(8px)'}}>
+          	<div onClick={()=>setSheet("armory")} style={{flexShrink:0,cursor:"pointer"}}>
+                <Ale size={76} glow={state.streak>=7} dc={state.dragonColor} acc={state.accessory} animated={state.streak>=5}/>
+              </div>
+          	<div style={{flex:1,minWidth:0}}>
+                <div style={{display:"flex",alignItems:"baseline",gap:8,marginBottom:5}}>
+                  <span style={{fontSize:16,color:C.gold3,fontFamily:PX,fontWeight:700,textShadow:`0 0 12px ${C.gold3}`}}>ALE</span>
+                  <span style={{fontSize:10,color:"#666",fontFamily:PX}}>LV{level} · {getTitle(level,state.streak)}</span>
+                </div>
+                <Bar value={xpThis} max={xpRange} color={C.gold2} h={9} val={`${state.xp} XP`} animated={xpThis/xpRange > 0.75} rainbow={xpThis/xpRange > 0.95}/>
+                <div style={{display:"flex",gap:12,fontSize:12,marginTop:5}}>
+                  <span style={{color:C.blue3,textShadow:state.water>=8?`0 0 6px ${C.blue3}`:'none'}}>💧{state.water}/8</span>
+                  <span style={{color:C.orange}}>🔥{totalCal}kcal</span>
+                  <span style={{color:state.streak>=7?C.gold3:C.green3,animation:state.streak>=7?'neonPulse 1.5s infinite':'none',textShadow:state.streak>=7?`0 0 8px ${C.gold3}`:'none'}}>⚡{state.streak}d</span>
+                </div>
+              </div>
+          	<div onClick={()=>setSheet("dragon")} style={{textAlign:"center",cursor:"pointer",flexShrink:0}}>
+                <Dragon stage={stage} color={state.dragonColor} size={56} fire={state.dragonColor}/>
+                <div style={{fontSize:9,color:state.dragonColor,fontFamily:PX,marginTop:2,textShadow:`0 0 6px ${state.dragonColor}`}}>{(state.dragonName||"").slice(0,7).toUpperCase()}</div>
+                <div style={{fontSize:8,color:"#444",fontFamily:PX}}>{STAGES[stage]}</div>
+              </div>
+            </div>
+ 
+        	{/* Compliance */}
+        	<div style={{background:"rgba(0,0,0,.55)",border:`2px solid ${compColor}44`,borderRadius:16,padding:"14px 16px",marginBottom:16,boxShadow:comp>=90?`0 0 24px ${C.green2}22, 0 0 0 1px ${C.green2}11`:comp===100?`0 0 40px ${C.gold3}33`:'none',transition:'all .6s',backdropFilter:'blur(6px)'}}>
+          	<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                <div style={{fontSize:11,color:C.gold3,fontFamily:PX,letterSpacing:1.5}}>DAILY POWER</div>
+                <div style={{fontSize:26,fontWeight:700,color:comp>=90?C.green3:comp<50?C.purple3:C.gold3,fontFamily:PX,animation:comp>=90?'neonPulse 1.5s infinite':'none',textShadow:comp>=90?`0 0 16px ${C.green3}`:'none'}}>{comp}%</div>
+              </div>
+          	<Bar value={done} max={6} color={compColor} h={16} animated={comp>=90} rainbow={comp===100}/>
+          	<div style={{fontSize:11,color:comp>=90?C.green3:"#666",fontFamily:PX,animation:comp>=90?'pulse 2s infinite':'none',textShadow:comp>=90?`0 0 8px ${C.green3}`:'none'}}>
+                {comp>=100?"🏆 ALL PILLARS! DRAGON GROWS!":comp>=90?"★ DRAGON GROWS! +1 HP_EGG":"Complete ≥90% to grow the dragon egg"}
+              </div>
+            </div>
+ 
+            {shadow&&(
+          	<div style={{background:"rgba(42,10,74,.5)",border:`1px solid ${C.purple2}`,borderRadius:12,padding:"12px 16px",marginBottom:16,fontSize:12,color:C.purple3,fontFamily:PX,textAlign:"center",animation:'pulse 2s infinite, shake 4s ease-in-out infinite',boxShadow:`0 0 20px ${C.purple2}33`}}>
+            	⚠ THE SHADOW RISES — DISCIPLINE &lt;50%
+              </div>
+        	)}
+ 
+            {allDone&&(
+          	<div style={{background:"rgba(201,162,39,.1)",border:`2px solid ${C.gold3}`,borderRadius:12,padding:"12px 16px",marginBottom:16,fontSize:13,color:C.gold3,fontFamily:PX,textAlign:"center",animation:'neonPulse 1.5s infinite, rainbowBorder 3s infinite',boxShadow:`0 0 30px ${C.gold3}44`}}>
+            	🏆 ALL 6 PILLARS COMPLETE! DRAGON AWAKENS! 🐉
+              </div>
+        	)}
+ 
+            <SecTitle icon="⚔️" color={C.gold3}>PILLARS OF POWER</SecTitle>
+        	<div style={{display:"flex",flexDirection:"column",gap:10}}>
+              {PILLARS.map(p=>{
+            	const d=state.pillars[p.id];
+            	return (
+                  <div key={p.id} onClick={(e)=>handlePillar(p.id, e)} style={{display:"flex",alignItems:"center",gap:14,padding:"16px",border:`2px solid ${d?C.green2+"66":"#1a2a1a"}`,borderRadius:14,background:d?`linear-gradient(90deg,rgba(46,204,64,.1),rgba(46,204,64,.04))`:"rgba(0,0,0,.5)",cursor:"pointer",minHeight:60,transition:'all .25s cubic-bezier(.34,1.56,.64,1)',boxShadow:d?`0 0 16px ${C.green2}22, inset 0 0 20px rgba(46,204,64,.05)`:'none',transform:d?'scale(1.01)':'scale(1)',WebkitTapHighlightColor:'transparent',backdropFilter:'blur(4px)'}}>
+                    <div style={{width:26,height:26,border:`2px solid ${d?C.green2:"#333"}`,borderRadius:7,background:d?`rgba(46,204,64,.25)`:"transparent",display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,color:C.green3,flexShrink:0,transition:'all .25s',boxShadow:d?`0 0 12px ${C.green2}, 0 0 24px ${C.green2}44`:'none',animation:d?'checkPop .3s ease':'none'}}>{d?"✓":""}</div>
+                    <span style={{fontSize:24}}>{p.icon}</span>
+                    <div style={{flex:1}}>
+                      <div style={{fontSize:13,fontFamily:PX,fontWeight:700,color:d?C.green3:C.text,textShadow:d?`0 0 8px ${C.green3}`:'none'}}>{p.name}</div>
+                      <div style={{fontSize:10,color:"#666",marginTop:2,fontFamily:PX}}>{p.desc}{p.id==="gym"&&state.gymMuscle?` · ${state.gymMuscle}`:""}</div>
+                    </div>
+                    <div style={{fontSize:d?12:13,color:d?C.green3:C.gold2,fontFamily:PX,fontWeight:700,textShadow:d?`0 0 8px ${C.green3}`:''}}>{d?"DONE":`+${p.xp}`}</div>
+                  </div>
+            	);
+          	})}
+            </div>
+ 
+            {state.undoStack.length>0&&(
+          	<div style={{marginTop:12}}>
+                <TapBtn onClick={()=>{ dispatch({type:"UNDO"}); showFlash("↩ Undone","#999"); }} color="#555" sm>↩ UNDO LAST</TapBtn>
+              </div>
+        	)}
+ 
+            <SecTitle icon="💧" color={C.blue3}>MANA — DAILY WATER</SecTitle>
+        	<div style={{background:"rgba(0,0,0,.45)",borderRadius:14,padding:"14px 10px",backdropFilter:'blur(6px)',border:`1px solid ${state.water>=8?C.blue3+"44":"#1a2a2a"}`}}>
+          	<div style={{display:"flex",justifyContent:"space-around",paddingBottom:12}}>
+                {[...Array(8)].map((_,i)=>{
+                  const filled=i<state.water;
+                  return (
+                    <div key={i} onClick={()=>!filled&&handleWater(1)} style={{cursor:filled?"default":"pointer",opacity:filled?1:.3,transition:'all .3s cubic-bezier(.34,1.56,.64,1)',transform:filled?'scale(1.08)':'scale(1)'}}>
+                      <svg width={34} height={46} viewBox="0 0 34 46">
+                        <defs>
+                          <linearGradient id={`wg${i}`} x1="0" y1="1" x2="0" y2="0">
+                            <stop offset="0%" stopColor={filled?"#1a4aaa":"#111"}/>
+                            <stop offset="100%" stopColor={filled?C.blue3:"#333"}/>
+                          </linearGradient>
+                        </defs>
+                        <path d="M5,6 L3,40 Q3,42 5,42 L29,42 Q31,42 31,40 L29,6 Z" fill={`url(#wg${i})`} stroke={filled?C.blue3:"#444"} strokeWidth="1.5"/>
+                        <path d="M5,6 L29,6 L28,13 L6,13 Z" fill={filled?"rgba(74,144,226,.6)":"rgba(255,255,255,.04)"} stroke={filled?C.blue4:"#333"} strokeWidth=".5"/>
+                        {filled&&<rect x={3} y={42-(state.water/8)*32} width={28} height={(state.water/8)*32} fill="rgba(74,144,226,.35)" rx={1}/>}
+                        {filled&&<ellipse cx={17} cy={18} rx={6} ry={3} fill="rgba(255,255,255,.15)" rx2={4}/>}
+                        <text x={17} y={32} textAnchor="middle" fontSize={9} fill={filled?C.blue4:"#444"} fontFamily={PX}>{i+1}</text>
+                        {filled&&<circle cx={9} cy={22} r={2} fill="rgba(255,255,255,.3)"/>}
+                      </svg>
+                    </div>
+              	);
+            	})}
+              </div>
+              {state.water>=8&&(
+                <div style={{textAlign:"center",fontSize:12,color:C.blue3,padding:"8px",border:`1px solid ${C.blue3}55`,borderRadius:10,fontFamily:PX,marginBottom:10,animation:'neonPulse 1.5s infinite',boxShadow:`0 0 16px ${C.blue3}44, inset 0 0 16px ${C.blue3}11`,textShadow:`0 0 8px ${C.blue3}`}}>✦ MANA FULLY RESTORED! ✦</div>
+          	)}
+          	<div style={{display:"flex",gap:8}}>
+                <TapBtn onClick={()=>handleWater(1)} color={C.blue3} sm full glow>+1 💧</TapBtn>
+                <TapBtn onClick={()=>handleWater(2)} color={C.blue3} sm full glow>+2 💧</TapBtn>
+                <TapBtn onClick={()=>dispatch({type:"RESET_WATER"})} color="#555" sm style={{minWidth:64}}>RESET</TapBtn>
+              </div>
+            </div>
+ 
+            <SecTitle icon="📖" color={C.gold3}>SOUL CHRONICLE</SecTitle>
+        	<div onClick={()=>{ loadDiary(today); setSheet("diary"); }} style={{background:"linear-gradient(135deg,rgba(0,0,0,.6),rgba(201,162,39,.05))",border:`2px solid ${state.diaryEntries?.[today]?C.gold2+"88":C.gold2+"33"}`,borderRadius:14,padding:"18px",cursor:"pointer",display:"flex",alignItems:"center",gap:16,minHeight:64,transition:'all .25s',boxShadow:state.diaryEntries?.[today]?`0 0 20px ${C.gold2}22`:'none',backdropFilter:'blur(6px)',WebkitTapHighlightColor:'transparent'}}>
+          	<div style={{position:"relative",flexShrink:0}}>
+                <svg width={52} height={64} viewBox="0 0 52 64" style={{filter:`drop-shadow(0 0 ${state.diaryEntries?.[today]?14:6}px ${C.gold2}66)`}}>
+                  <rect x={3} y={2} width={46} height={60} rx={4} fill="#2a1800" stroke={C.gold2} strokeWidth="1.5"/>
+                  <rect x={3} y={2} width={9} height={60} rx={3} fill="#1a0f00" stroke={C.gold2} strokeWidth="1"/>
+                  <polygon points="26,14 32,24 20,24" fill={C.gold2} opacity=".7"/>
+                  <rect x={20} y={23} width={10} height={14} fill={C.gold2} opacity=".7"/>
+                  <circle cx={25} cy={30} r={3} fill="#0a0805"/>
+                  {state.diaryEntries?.[today]&&<circle cx={43} cy={11} r={6} fill={C.gold3} opacity=".9"><animate attributeName="opacity" values=".9;.4;.9" dur="1.5s" repeatCount="indefinite"/></circle>}
+                </svg>
+              </div>
+          	<div style={{flex:1}}>
+                <div style={{fontSize:14,color:C.gold3,fontFamily:PX,letterSpacing:1,textShadow:`0 0 8px ${C.gold2}`}}>SOUL CHRONICLE</div>
+                <div style={{fontSize:11,color:"#888",marginTop:5,fontFamily:PX}}>{state.diaryEntries?.[today]?"Entry sealed today ✦":"Tap to write today's entry"}</div>
+              </div>
+          	<div style={{fontSize:22,color:C.gold2}}>›</div>
+            </div>
+ 
+            {state.log.length>0&&(
+          	<>
+                <SecTitle icon="📜" color={C.gold3}>EVENT LOG</SecTitle>
+                <div style={{background:"rgba(0,0,0,.45)",borderRadius:12,padding:"12px 14px",backdropFilter:'blur(4px)',border:`1px solid ${C.gold2}22`}}>
+                  {state.log.slice(0,4).map((l,i)=><div key={i} style={{fontSize:11,color:C.green3,padding:"5px 0",borderBottom:i<3?"1px solid #0a1a0a":"none",fontFamily:PX,animation:'slideUp .3s ease-out',textShadow:`0 0 6px ${C.green3}88`}}>&gt; {l.t}</div>)}
+                </div>
+              </>
+        	)}
+      	</div>
+    	)}
+ 
+    	{/* ── BOSS ── */}
+        {tab==="boss"&&(
+      	<div style={{padding:"12px 16px 96px"}}>
+            <SecTitle icon="⚡" color={C.gold3}>DAILY CHALLENGE</SecTitle>
+        	<div style={{background:"rgba(201,162,39,.06)",border:`2px solid ${C.gold2}`,borderRadius:14,padding:18,marginBottom:16,position:"relative",overflow:"hidden",boxShadow:`0 0 24px ${C.gold2}22, 0 4px 30px rgba(0,0,0,.5)`,backdropFilter:'blur(6px)'}}>
+          	<div style={{position:"absolute",top:0,left:0,right:0,height:3,background:`linear-gradient(90deg,${C.gold1},${C.gold3},${C.gold1})`,animation:'shimmer 2s linear infinite',backgroundSize:'200% 100%'}}/>
+          	<div style={{fontSize:15,color:C.gold3,fontFamily:PX,marginBottom:7,textShadow:`0 0 10px ${C.gold3}`}}>{challenge.title}</div>
+          	<div style={{fontSize:12,color:"#aaa",marginBottom:12,lineHeight:1.9}}>{challenge.desc}</div>
+          	<Bar value={done} max={6} color={C.gold2} h={12} label="PROGRESS" val={Math.round(done/6*100)+"%"} animated={done>=3}/>
+          	<div style={{fontSize:12,color:C.gold2,fontFamily:PX}}>Reward: {challenge.reward}</div>
+            </div>
+            <SecTitle icon="📅" color={C.blue3}>WEEKLY STREAK</SecTitle>
+        	<div style={{background:"rgba(74,144,226,.06)",border:`2px solid ${C.blue3}55`,borderRadius:14,padding:18,marginBottom:16,boxShadow:`0 0 20px ${C.blue3}11`,backdropFilter:'blur(6px)'}}>
+          	<div style={{fontSize:14,color:C.blue4,fontFamily:PX,marginBottom:7}}>7-DAY STREAK QUEST</div>
+          	<div style={{fontSize:11,color:"#aaa",marginBottom:10,lineHeight:1.9}}>Complete ≥4 habits daily for 7 days. <span style={{color:"#666"}}>(1 grace day/week)</span></div>
+          	<Bar value={state.streak} max={7} color={C.blue3} h={14} label="STREAK" val={`${Math.min(7,state.streak)}/7`} animated={state.streak>=5}/>
+          	<div style={{fontSize:11,color:C.blue2,fontFamily:PX}}>Reward: +500 XP + Azure Dragon Scale 🐉</div>
+            </div>
+            <SecTitle icon="👁️" color={C.red3}>BOSS — THE SHADOW</SecTitle>
+        	<div style={{background:"rgba(139,0,0,.1)",border:`2px solid ${C.red2}55`,borderRadius:14,padding:18,marginBottom:16,boxShadow:done===6?`0 0 40px ${C.red2}44`:'none',transition:'all .5s',backdropFilter:'blur(6px)'}}>
+          	<div style={{display:"flex",alignItems:"center",gap:16,marginBottom:12}}>
+                <div style={{fontSize:52,filter:`drop-shadow(0 0 16px ${C.purple2})`,animation:'float 2s ease-in-out infinite',flexShrink:0}}>👁️</div>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:17,color:C.red3,fontFamily:PX,letterSpacing:1.5,textShadow:`0 0 12px ${C.red3}`}}>THE SHADOW</div>
+                  <Bar value={Math.max(0,100-done*16)} max={100} color={C.red2} h={12} val={`HP: ${Math.max(0,100-done*16)}/100`} animated={done>=4}/>
+                </div>
+              </div>
+          	<div style={{fontSize:12,color:"#aaa",lineHeight:1.9,marginBottom:12}}>Complete <span style={{color:C.red3,fontWeight:700}}>ALL 6 PILLARS</span> in one day. Each pillar deals <span style={{color:C.red3}}>16 damage</span>.</div>
+          	<Bar value={done*16} max={100} color={C.red3} h={12} label="DAMAGE DEALT" val={`${done*16}/100`} animated={done>=4}/>
+              {state.trophies.includes("boss")&&<div style={{textAlign:"center",fontSize:13,color:C.gold3,padding:"10px",border:`2px solid ${C.gold2}`,borderRadius:10,marginTop:10,fontFamily:PX,animation:'neonPulse 1.5s infinite',boxShadow:`0 0 20px ${C.gold2}44, inset 0 0 20px ${C.gold2}11`,textShadow:`0 0 12px ${C.gold3}`}}>💀 SHADOW DEFEATED! GAIA IS SAFE!</div>}
+            </div>
+            <SecTitle icon="🏆" color={C.gold3}>TROPHIES</SecTitle>
+        	<div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:18}}>
+              {TROPHIES_DEF.map(t=>{
+            	const has=state.trophies.includes(t.id);
+            	return (
+                  <div key={t.id} style={{padding:"14px 8px",border:`2px solid ${has?C.gold2:"#1a2a1a"}`,borderRadius:12,background:has?`linear-gradient(135deg,rgba(201,162,39,.12),rgba(201,162,39,.04))`:"rgba(0,0,0,.45)",opacity:has?1:.35,textAlign:"center",boxShadow:has?`0 0 16px ${C.gold2}44, inset 0 0 20px ${C.gold2}08`:'none',transition:'all .4s',transform:has?'scale(1.02)':'scale(1)',backdropFilter:'blur(4px)'}}>
+                    <div style={{fontSize:28,animation:has?'float 3s ease-in-out infinite':'none',filter:has?`drop-shadow(0 0 8px ${C.gold2})`:'none'}}>{t.icon}</div>
+                    <div style={{fontSize:9,color:has?C.gold3:"#555",marginTop:5,fontFamily:PX,letterSpacing:.5}}>{t.name}</div>
+                    <div style={{fontSize:8,color:"#333",marginTop:2,fontFamily:PX}}>{t.desc}</div>
+                  </div>
+            	);
+          	})}
+            </div>
+            {state.historyStats?.length>0&&(
+          	<>
+                <SecTitle icon="📊" color={C.orange}>HISTORY</SecTitle>
+                <div style={{background:"rgba(0,0,0,.45)",borderRadius:12,overflow:"hidden",border:`1px solid ${C.gold2}22`,backdropFilter:'blur(4px)'}}>
+                  {state.historyStats.slice(-7).reverse().map((h,i,arr)=>(
+                    <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"13px 16px",borderBottom:i<arr.length-1?"1px solid #0a1a0a":"none",animation:'slideUp .3s ease-out'}}>
+                      <span style={{fontSize:10,color:"#555",fontFamily:PX}}>{h.date}</span>
+                      <span style={{fontSize:14,color:h.compliance>=90?C.green3:h.compliance<50?C.purple3:C.gold2,fontFamily:PX,fontWeight:700,textShadow:h.compliance>=90?`0 0 8px ${C.green3}`:'none'}}>{h.compliance}%</span>
+                      {h.gymMuscle&&<span style={{fontSize:10,color:C.green2,fontFamily:PX}}>🏋️{h.gymMuscle}</span>}
+                      <span style={{fontSize:12,color:C.orange,fontFamily:PX}}>{h.kcal||0}kcal</span>
+                    </div>
+              	))}
+                </div>
+              </>
+        	)}
+      	</div>
+    	)}
+ 
+    	{/* ── ALTAR ── */}
+        {tab==="altar"&&(
+      	<div style={{padding:"12px 16px 96px"}}>
+            <SecTitle icon="🍽️" color={C.orange}>VITAL ALTAR</SecTitle>
+        	<div style={{textAlign:"center",marginBottom:16,background:"rgba(0,0,0,.55)",borderRadius:14,padding:18,boxShadow:`0 0 24px ${C.orange}11`,backdropFilter:'blur(6px)',border:`1px solid ${C.orange}22`}}>
+          	<div style={{fontSize:44,fontWeight:900,color:C.orange,fontFamily:PX,animation:totalCal>0?'neonPulse 2s ease-in-out infinite':'none',textShadow:totalCal>0?`0 0 20px ${C.orange}, 0 0 40px ${C.orange}44`:'none'}}>{totalCal}</div>
+          	<div style={{fontSize:11,color:"#888",fontFamily:PX,marginBottom:10,letterSpacing:1}}>KCAL TODAY</div>
+          	<Bar value={totalCal} max={2000} color={C.orange} h={14} animated={totalCal>1200} rainbow={totalCal>1800}/>
+          	<div style={{fontSize:11,color:totalCal>1800?C.red3:"#666",fontFamily:PX}}>{totalCal}/2000 kcal · {Math.max(0,2000-totalCal)} remaining</div>
+            </div>
+        	<input type="file" accept="image/*" capture="environment" ref={fileRef} onChange={handlePhoto} style={{display:"none"}}/>
+        	<div onClick={()=>fileRef.current?.click()} style={{border:`2px dashed ${analyzing?C.gold3:"#333"}`,borderRadius:14,padding:18,marginBottom:14,textAlign:"center",cursor:"pointer",background:"rgba(0,0,0,.45)",minHeight:90,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,transition:'all .35s',boxShadow:analyzing?`0 0 24px ${C.gold3}44`:'none',animation:analyzing?'neonPulse 1s infinite':'none',backdropFilter:'blur(4px)'}}>
+              {fPhoto&&<img src={fPhoto} alt="food" style={{maxWidth:"100%",maxHeight:130,borderRadius:10,border:`2px solid ${C.gold2}`,marginBottom:8,boxShadow:`0 0 16px ${C.gold2}33`}}/>}
+              {analyzing
+                ?<div style={{fontSize:13,color:C.gold3,fontFamily:PX,textShadow:`0 0 10px ${C.gold3}`}}>🔍 AI ANALYZING YOUR MEAL…</div>
+                :<><div style={{fontSize:32,animation:'float 2s ease-in-out infinite'}}>📸</div><div style={{fontSize:12,color:"#888",fontFamily:PX}}>TAP TO UPLOAD FOOD PHOTO</div><div style={{fontSize:10,color:"#555",fontFamily:PX}}>AI estimates calories automatically</div></>
+          	}
+            </div>
+        	<div style={{display:"flex",gap:8,marginBottom:12}}>
+              <input value={fName} onChange={e=>setFName(e.target.value)} placeholder="Food name…" style={{flex:2,fontFamily:PX,fontSize:14,background:"#000",border:`2px solid #222`,borderRadius:10,color:C.text,padding:"14px",outline:"none"}}/>
+              <input value={fCal} onChange={e=>setFCal(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addMeal()} placeholder="kcal" type="number" style={{flex:1,fontFamily:PX,fontSize:14,background:"#000",border:`2px solid #222`,borderRadius:10,color:C.text,padding:"12px 10px",outline:"none"}}/>
+              <TapBtn onClick={addMeal} sm color={C.orange} glow>ADD</TapBtn>
+            </div>
+            {state.meals.length>0&&(
+          	<div style={{background:"rgba(0,0,0,.5)",borderRadius:14,overflow:"hidden",border:`1px solid ${C.gold2}22`,backdropFilter:'blur(4px)'}}>
+                <div style={{display:"grid",gridTemplateColumns:"60px 1fr 55px",background:"rgba(0,0,0,.7)",padding:"10px 16px",fontSize:10,color:"#888",fontFamily:PX,letterSpacing:1}}>
+                  <span>TIME</span><span style={{textAlign:"center"}}>FOOD</span><span style={{textAlign:"right"}}>KCAL</span>
+                </div>
+                {state.meals.map((m,i)=>(
+                  <div key={i} style={{display:"grid",gridTemplateColumns:"60px 1fr 55px",padding:"13px 16px",borderTop:"1px solid #0a1a0a",fontSize:12,alignItems:"center",animation:'slideUp .3s ease-out'}}>
+                    <span style={{color:"#555",fontFamily:PX}}>{m.time}</span>
+                    <span style={{color:C.text,textAlign:"center"}}>{m.name}</span>
+                    <span style={{color:C.orange,fontWeight:700,textAlign:"right",fontFamily:PX,textShadow:`0 0 6px ${C.orange}88`}}>{m.cal}</span>
+                  </div>
+            	))}
+                <div style={{display:"flex",justifyContent:"space-between",padding:"13px 16px",borderTop:`2px solid ${C.gold1}`,fontSize:13,fontFamily:PX}}>
+                  <span style={{color:C.gold3}}>TOTAL</span>
+                  <span style={{color:C.orange,fontWeight:700,fontSize:20,textShadow:`0 0 10px ${C.orange}`}}>{totalCal}</span>
+                </div>
+              </div>
+        	)}
+      	</div>
+    	)}
+ 
+    	{/* ── CYCLE ── */}
+        {tab==="cycle"&&(
+      	<div style={{padding:"12px 16px 96px"}}>
+            <SecTitle icon="🌙" color={C.red3}>LUNAR ORACLE</SecTitle>
+        	<div style={{fontSize:12,color:"#888",lineHeight:1.9,marginBottom:14,padding:"10px 14px",background:"rgba(0,0,0,.4)",borderRadius:10,border:`1px solid #1a1a2a`,backdropFilter:'blur(4px)'}}>Track your cycle. Tap a day to cycle through phases.</div>
+        	<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
+              <TapBtn onClick={()=>{ if(cMonth===0){setCMonth(11);setCYear(y=>y-1);}else setCMonth(m=>m-1); }} sm color={C.gold2}>◀</TapBtn>
+          	<span style={{fontSize:14,color:C.gold3,fontFamily:PX,textShadow:`0 0 8px ${C.gold2}`}}>{MONTHS_FULL[cMonth]} {cYear}</span>
+              <TapBtn onClick={()=>{ if(cMonth===11){setCMonth(0);setCYear(y=>y+1);}else setCMonth(m=>m+1); }} sm color={C.gold2}>▶</TapBtn>
+            </div>
+        	<div style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:14,fontSize:12,padding:"10px 12px",background:"rgba(0,0,0,.4)",borderRadius:10}}>
+              {[["#8b0000","START"],["#cc2200","PERIOD"],["#ff9980","END"],["#c77dff","OVUL."]].map(([cl,l])=>(
+                <span key={l} style={{display:"flex",alignItems:"center",gap:5}}><span style={{color:cl,fontSize:16,textShadow:`0 0 6px ${cl}`}}>■</span><span style={{color:"#888",fontFamily:PX}}>{l}</span></span>
+          	))}
+            </div>
+        	<Cal year={cYear} month={cMonth} onDay={ds=>dispatch({type:"CYCLE",ds})}
+              getColor={ds=>{ const ev=state.cycleEvents[ds]; return ev==="start"?"rgba(139,0,0,.8)":ev==="period"?"rgba(204,34,0,.6)":ev==="end"?"rgba(255,153,128,.5)":ev==="ovulation"?"rgba(199,125,255,.5)":null; }}
+              getDot={ds=>{ const ev=state.cycleEvents[ds]; return ev?ev[0].toUpperCase():null; }}/>
+            <SecTitle icon="🔮" color={C.purple2}>PHASE MODIFIERS</SecTitle>
+        	{[["🌑","MENSTRUAL","Rest Mode — recovery bonus","#8b0000"],["🌒","FOLLICULAR","XP +10%",C.green2],["🌕","OVULATION","XP +25%, boss dmg +50%",C.gold2],["🌖","LUTEAL","Focus bonus, XP +5%",C.blue3]].map(([ic,p,d,cl])=>(
+          	<div key={p} style={{display:"flex",gap:14,marginBottom:12,padding:"14px",background:"rgba(0,0,0,.4)",borderRadius:12,alignItems:"center",border:`1px solid ${cl}22`,backdropFilter:'blur(4px)'}}>
+                <span style={{fontSize:22,animation:'float 3s ease-in-out infinite',filter:`drop-shadow(0 0 6px ${cl})`}}>{ic}</span>
+                <div>
+                  <div style={{fontSize:13,color:cl,fontFamily:PX,fontWeight:700,textShadow:`0 0 8px ${cl}`}}>{p}</div>
+                  <div style={{fontSize:11,color:"#777",marginTop:2}}>{d}</div>
+                </div>
+              </div>
+        	))}
+      	</div>
+    	)}
+ 
+    	{/* ── ORACLE ── */}
+        {tab==="oracle"&&(
+      	<div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 116px)"}}>
+        	<div style={{padding:"10px 16px",background:"rgba(0,0,0,.75)",borderBottom:`1px solid ${C.purple2}55`,fontSize:10,color:C.purple3,fontFamily:PX,letterSpacing:1.5,flexShrink:0,animation:'neonPulse 2s ease-in-out infinite',textShadow:`0 0 8px ${C.purple3}`,backdropFilter:'blur(8px)'}}>🔮 ORACLE OF GAIA · TAO + PSYCHOLOGY · A2 ENGLISH</div>
+        	<div ref={chatRef} style={{flex:1,overflowY:"auto",padding:"14px",display:"flex",flexDirection:"column",gap:12,WebkitOverflowScrolling:"touch"}}>
+              {oMsgs.length===0&&(
+                <div style={{textAlign:"center",padding:"28px 0"}}>
+                  <div style={{fontSize:44,marginBottom:12,animation:'float 2s ease-in-out infinite',filter:`drop-shadow(0 0 16px ${C.purple2})`}}>🔮</div>
+                  <div style={{fontSize:12,color:"#555",marginBottom:18,lineHeight:2,fontFamily:PX}}>The Oracle speaks simple English<br/>to help you learn.</div>
+                  <div style={{display:"flex",flexDirection:"column",gap:10}}>
+                    {["Give me today's report","How is my dragon?","Teach me an English word","Give me a battle speech"].map(q=>(
+                      <div key={q} onClick={()=>sendOracle(q)} style={{padding:"15px 18px",border:`1px solid ${C.purple2}55`,borderRadius:12,background:"rgba(123,47,190,.1)",color:C.purple3,cursor:"pointer",fontFamily:PX,fontSize:12,textAlign:"center",transition:'all .2s',boxShadow:`0 0 8px ${C.purple2}22`,WebkitTapHighlightColor:'transparent'}}>{q}</div>
+                    ))}
+                  </div>
+                </div>
+          	)}
+              {oMsgs.map((m,i)=>(
+                <div key={i} style={{display:"flex",flexDirection:"column",alignItems:m.role==="assistant"?"flex-start":"flex-end",animation:'slideUp .35s ease-out'}}>
+                  {m.role==="assistant"&&<span style={{fontSize:9,color:C.purple3,marginBottom:5,fontFamily:PX,letterSpacing:1.5,textShadow:`0 0 6px ${C.purple3}`}}>🔮 ORACLE OF GAIA</span>}
+                  <div style={{maxWidth:"90%",padding:"13px 16px",fontSize:13,lineHeight:1.9,borderRadius:16,border:`1px solid ${m.role==="assistant"?C.purple1+"aa":"#1a2a1a"}`,background:m.role==="assistant"?"rgba(42,10,74,.7)":"rgba(0,20,0,.6)",color:m.role==="assistant"?"#c5b8e8":C.text,whiteSpace:"pre-wrap",boxShadow:m.role==="assistant"?`0 0 16px ${C.purple2}22, inset 0 0 20px rgba(123,47,190,.1)`:`0 0 8px rgba(46,204,64,.1)`,backdropFilter:'blur(6px)'}}>
+                    {m.content}
+                  </div>
+                </div>
+          	))}
+              {oLoad&&(
+                <div style={{display:"flex",flexDirection:"column",alignItems:"flex-start",animation:'slideUp .35s ease-out'}}>
+                  <span style={{fontSize:9,color:C.purple3,marginBottom:5,fontFamily:PX}}>🔮 ORACLE</span>
+                  <div style={{padding:"13px 16px",fontSize:13,borderRadius:16,border:`1px solid ${C.purple1}`,color:"#555",animation:'pulse 1.5s infinite',boxShadow:`0 0 12px ${C.purple2}22`}}>Consulting the Tao crystals…</div>
+                </div>
+          	)}
+            </div>
+        	<div style={{padding:"8px 14px",borderTop:`1px solid ${C.purple1}`,background:"rgba(0,0,0,.8)",display:"flex",gap:8,flexWrap:"wrap",flexShrink:0,backdropFilter:'blur(8px)'}}>
+              {["Daily","Dragon","Word","Tao","Psych"].map(q=>(
+                <div key={q} onClick={()=>sendOracle(q+" tip")} style={{padding:"7px 16px",border:`1px solid ${C.purple2}55`,borderRadius:22,background:"rgba(123,47,190,.1)",color:C.purple3,cursor:"pointer",fontFamily:PX,fontSize:11,transition:'all .15s',WebkitTapHighlightColor:'transparent',boxShadow:`0 0 6px ${C.purple2}22`}}>{q}</div>
+          	))}
+            </div>
+        	<div style={{padding:"10px 14px 14px",borderTop:`1px solid ${C.gold2}22`,display:"flex",gap:8,background:"rgba(0,0,0,.9)",flexShrink:0,backdropFilter:'blur(12px)'}}>
+              <input value={oIn} onChange={e=>setOIn(e.target.value)} onKeyDown={e=>e.key==="Enter"&&sendOracle()} placeholder="Ask the Oracle in English…" style={{flex:1,fontFamily:PX,fontSize:14,background:"#000",border:`2px solid ${C.purple2}44`,borderRadius:12,color:C.text,padding:"13px 16px",outline:"none"}}/>
+              <TapBtn onClick={()=>sendOracle()} color={C.purple2} sm disabled={oLoad} glow>SEND</TapBtn>
+            </div>
+      	</div>
+    	)}
+ 
+  	</div>
+ 
+  	{/* Bottom nav */}
+  	<div style={{flexShrink:0,background:"rgba(0,0,0,.94)",borderTop:`2px solid ${C.gold2}33`,display:"flex",position:'relative',zIndex:10,backdropFilter:'blur(16px)'}}>
+        {TABS.map(({id,icon,label})=>(
+      	<button key={id} onClick={()=>{SFX.tap();VIB.tap();setTab(id);}} style={{flex:1,padding:"10px 4px 11px",display:"flex",flexDirection:"column",alignItems:"center",gap:3,background:"transparent",border:"none",cursor:"pointer",borderTop:`3px solid ${tab===id?C.gold3:"transparent"}`,transition:"all .18s",minHeight:58,WebkitTapHighlightColor:'transparent',touchAction:'manipulation',boxShadow:tab===id?`inset 0 3px 10px ${C.gold3}11`:'none'}}>
+        	<span style={{fontSize:22,animation:tab===id?'bounce .3s ease':'none',filter:tab===id?`drop-shadow(0 0 6px ${C.gold3})`:'none'}}>{icon}</span>
+        	<span style={{fontSize:9,fontFamily:PX,color:tab===id?C.gold3:"#555",letterSpacing:.5,fontWeight:tab===id?700:400,textShadow:tab===id?`0 0 6px ${C.gold3}`:'none'}}>{label}</span>
+          </button>
+    	))}
+  	</div>
+	</div>
+  );
+}
+
